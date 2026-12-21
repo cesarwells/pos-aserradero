@@ -246,18 +246,36 @@ SCREENS.cierre = () => {
   const enc = encodeURIComponent(texto);
   state._informe = texto;
   const html = `
-    <div class="banner ok"><span style="font-size:1.6rem">📤</span><div class="grow">Toca un botón verde. Se abre WhatsApp con el informe escrito: solo aprieta <b>Enviar</b>.</div></div>
+    <div class="banner ok"><span style="font-size:1.6rem">📤</span><div class="grow">Toca <b>Enviar informe (PDF)</b> y elige WhatsApp: se manda un documento con el resumen, la caja y cada venta en orden con su hora.</div></div>
     <div class="btns" style="flex-direction:column">
-      ${dest.map(x => `<a class="btn ok block" style="min-height:64px;font-size:1.2rem" target="_blank" rel="noopener" href="https://wa.me/${telWa(x.telefono)}?text=${enc}">💬 Enviar a ${esc(x.nombre)}</a>`).join('')}
-      <a class="btn ${dest.length ? '' : 'ok'} block" style="min-height:60px" target="_blank" rel="noopener" href="https://wa.me/?text=${enc}">💬 Elegir contacto o grupo en WhatsApp</a>
+      <button class="btn ok block" data-act="pdfCompartir" data-dia="${dia}" style="min-height:70px;font-size:1.25rem">📤 Enviar informe (PDF)</button>
+      <button class="btn block" data-act="pdfVer" data-dia="${dia}">⬇️ Descargar o ver el PDF</button>
+    </div>
+    <details class="card mt"><summary style="cursor:pointer;font-weight:600">Enviar como texto (como antes)</summary>
+    <div class="btns mt" style="flex-direction:column">
+      ${dest.map(x => `<a class="btn block" target="_blank" rel="noopener" href="https://wa.me/${telWa(x.telefono)}?text=${enc}">💬 Texto a ${esc(x.nombre)}</a>`).join('')}
+      <a class="btn block" target="_blank" rel="noopener" href="https://wa.me/?text=${enc}">💬 Elegir contacto o grupo</a>
       <button class="btn block" data-act="copiarInforme">📋 Copiar texto</button>
     </div>
+    <pre class="report mt">${esc(texto)}</pre></details>
     ${!dest.length && can('admin') ? '<p class="muted small">Consejo: en Más → Configuración puedes guardar a quiénes se les manda el informe, para que aparezca un botón por persona. O crea un grupo de WhatsApp y elígelo aquí.</p>' : ''}
-    <h2 class="mt mb">Así se verá el informe</h2>
-    <pre class="report">${esc(texto)}</pre>`;
+`;
   return { title: 'Informe del día', html };
 };
 ACT.copiarInforme = () => copy(state._informe || '');
+ACT.pdfCompartir = async d => {
+  toast('Preparando el documento…');
+  try { const r = await (await import('./informePdf.js')).compartirPdf(d.dia || M.hoy()); if (r === 'descargado') toast('PDF descargado. Búscalo en Descargas y mándalo por WhatsApp.', 5000); }
+  catch (e) { console.error(e); toast('No se pudo crear el PDF. Revisa la conexión e inténtalo de nuevo.'); }
+};
+ACT.pdfVer = async d => {
+  toast('Preparando el documento…');
+  try {
+    const P = await import('./informePdf.js'); const blob = await P.pdfCierre(d.dia || M.hoy());
+    const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = P.nombrePdf(d.dia || M.hoy()); a.target = '_blank'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (e) { console.error(e); toast('No se pudo crear el PDF.'); }
+};
 
 // ---------- Ventas del día ----------
 // Lo que borra un vendedor desaparece de su lista, pero los administradores
