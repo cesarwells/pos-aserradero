@@ -293,6 +293,11 @@ SCREENS.config = () => {
       <p class="muted" style="margin-top:0">Descarga una copia de todos los datos por si acaso.</p>
       <div class="btns"><button class="btn" data-act="respaldo">⬇️ Descargar respaldo</button><label class="btn" style="margin:0">⬆️ Cargar respaldo<input type="file" id="cfImp" accept=".json" class="hidden"></label></div>
     </div>
+    <div class="card">
+      <h2>Empezar de cero</h2>
+      <p class="muted" style="margin-top:0">Borra todas las ventas, cajas, fiados, clientes, pedidos, salidas, gastos y compras (por ejemplo, las de prueba). Los productos, precios, usuarios y la configuración se mantienen.</p>
+      <button class="btn danger block" data-act="borrarPrueba">Borrar datos de prueba</button>
+    </div>
     <div class="card small muted">
       <b>Instalar como app:</b> en Android, abre el menú ⋮ de Chrome y toca "Agregar a pantalla principal" o "Instalar app". En iPhone, toca Compartir y luego "Agregar a inicio".
     </div>`;
@@ -599,3 +604,14 @@ ACT.correoAyuda = () => {
 ACT.correoCopiar = () => copy(scriptGoogle(val('crC'), state._correoClave));
 ACT.correoProbar = () => { avisar('Prueba de avisos', ['Este es un correo de prueba.']); toast('Correo de prueba enviado'); };
 ACT.correoQuitar = () => confirmSheet('¿Desactivar los avisos por correo?', '', 'Desactivar', () => { const c = DB.get('config', 'config'); DB.put('config', { ...c, correoUrl: '' }); render(); }, true);
+
+ACT.borrarPrueba = () => {
+  const cols = ['ventas', 'abonos', 'salidas', 'cajas', 'gastos', 'compras', 'pedidos', 'clientes'];
+  const n = cols.reduce((t, c) => t + DB.all(c).length, 0);
+  confirmSheet('¿Borrar todos los movimientos?', `Se borrarán <b>${n}</b> registros en todos los celulares. Productos, usuarios y configuración quedan igual. <b>No se puede deshacer.</b>`, 'Sí, borrar todo', () => {
+    confirmSheet('¿Seguro?', 'Última confirmación.', 'Borrar definitivamente', () => {
+      for (const c of cols) for (const r of DB.all(c)) DB.remove(c, r.id);
+      state.cart = []; render(); toast('Listo, la app quedó en cero');
+    }, true);
+  }, true);
+};
