@@ -226,7 +226,7 @@ function banners() {
 
 SCREENS.vender = () => {
   const prods = DB.all('productos').filter(p => p.activo !== false);
-  const tabsV = [['top', '⭐ Más vendidos'], ...M.LARGOS.map(l => [l, l + ' m']), ['otros', 'Otros'], ['buscar', '🔍 Buscar']];
+  const tabsV = [['top', '‹ Principales'], ...M.LARGOS.map(l => [l, l + ' m']), ['otros', 'Otros'], ['buscar', '🔍 Buscar']];
   let body = '';
   if (!prods.length) {
     body = `<div class="card center" style="padding:28px">
@@ -241,9 +241,12 @@ SCREENS.vender = () => {
     const t = state.venderTab;
     let list = [];
     if (t === 'top') {
-      list = M.masVendidos(12);
-      if (!list.length) body = `<div class="card muted">Aquí aparecerán los productos que más se venden. Mientras, elige un largo arriba${can('admin') ? ' o marca productos con ⭐ en Más → Productos' : ''}.</div>`;
+      // Pantalla principal: SOLO los productos marcados como más vendidos (⭐)
+      list = prods.filter(p => p.destacado).sort((a, b) => (a.orden || 0) - (b.orden || 0));
+      if (!list.length) body = `<div class="card muted">Aquí van los productos que más se venden.${can('admin') ? ' Márcalos con ⭐ en Más → Productos.' : ''}</div>`;
       else body = `<div class="grid">${list.map(p => tile(p, true)).join('')}</div>`;
+      body += `<div class="btns mt"><button class="btn" data-act="vTab" data-v="${M.LARGOS[0]}" style="min-height:70px;font-size:1.15rem">📏 Otras medidas</button><button class="btn" data-act="vTab" data-v="otros" style="min-height:70px;font-size:1.15rem">🪣 Aserrín y otros</button></div>
+        <button class="btn ghost block mt" data-act="vTab" data-v="buscar">🔍 Buscar una medida</button>`;
     } else if (t === 'otros') {
       list = prods.filter(p => p.kind !== 'madera').sort(M.ordenProductos);
       body = list.length ? `<div class="grid">${list.map(p => tile(p)).join('')}</div>` : '<div class="card muted">No hay otros productos.</div>';
@@ -284,7 +287,7 @@ SCREENS.vender = () => {
   const total = state.cart.reduce((s, l) => s + l.total, 0);
   return {
     title: 'Vender',
-    html: banners() + (prods.length ? `<div class="seg">${tabsV.map(([k, n]) => `<button class="${state.venderTab === k ? 'on' : ''}" data-act="vTab" data-v="${k}">${n}</button>`).join('')}</div>` : '') + body,
+    html: banners() + (prods.length && state.venderTab !== 'top' ? `<div class="seg">${tabsV.map(([k, n]) => `<button class="${state.venderTab === k ? 'on' : ''}" data-act="vTab" data-v="${k}">${n}</button>`).join('')}</div>` : '') + body,
     after: nItems ? `<div class="cartbar"><button class="grow" style="color:#fff;text-align:left" data-act="verCarro"><div class="small" style="opacity:.8">🛒 ${nItems} ${nItems === 1 ? 'producto' : 'productos'} · ver</div><div class="t">${M.fmt$(total)}</div></button>${state.armandoPedido ? '<button class="btn primary" data-act="comoPedido">📋 Guardar pedido</button>' : '<button class="btn ok" data-act="cobrar">Cobrar ›</button>'}</div>` : '',
     mount: () => {
       const q = document.getElementById('qBuscar');
