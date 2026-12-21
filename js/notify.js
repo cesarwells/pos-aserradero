@@ -52,13 +52,39 @@ function doPost(e) {
   const d = JSON.parse(e.postData.contents);
   if (d.clave !== CLAVE) return ContentService.createTextOutput('no');
   MailApp.sendEmail({ to: PARA, subject: d.asunto, body: d.texto });
-  return ContentService.createTextOutput('ok');
+  return ContentService.createTextOutput('ok:' + PARA);
+}
+
+// Abrir la URL en el navegador muestra esto (sirve para revisar)
+function doGet() {
+  return ContentService.createTextOutput('Funciona. Los avisos van a: ' + PARA);
 }
 
 // Ejecuta esta función una vez para dar permiso de enviar correos
 function probar() {
   MailApp.sendEmail({ to: PARA, subject: 'Prueba: avisos del aserradero', body: 'Si te llegó este correo, los avisos funcionan.' });
 }`;
+}
+
+// Prueba de verdad: espera la respuesta del script y dice qué pasó.
+export async function probarCorreo() {
+  const c = cfg();
+  if (!c.correoUrl) return { ok: false, msg: 'Los avisos no están activados.' };
+  let t = '';
+  try {
+    const r = await fetch(c.correoUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ clave: c.correoClave, asunto: `[${c.negocio || 'Aserradero'}] Prueba de avisos`, texto: 'Si te llegó este correo, los avisos de la app funcionan.' }) });
+    t = (await r.text()).trim();
+  } catch {
+    return { ok: false, msg: 'Google no deja entrar a la app. En script.google.com toca <b>Implementar → Gestionar implementaciones</b>, toca el lápiz y revisa que "Quién tiene acceso" diga <b>Cualquier persona</b>. Si no, revisa que la URL pegada sea la de la aplicación web (termina en /exec).' };
+  }
+  if (t.startsWith('ok')) {
+    const para = t.slice(3);
+    return { ok: true, msg: `Google recibió la prueba y mandó el correo${para ? ` a <b>${para.replace(/</g, '')}</b>` : ''}. Si no lo ves en unos minutos, revisa la carpeta <b>Spam</b> o <b>Promociones</b>.` };
+  }
+  if (t === 'no') return { ok: false, msg: 'El código pegado en Google es de otra vez (la clave no coincide). Toca <b>Cambiar</b>, copia el código de nuevo, pégalo en Google reemplazando todo y haz una <b>Nueva implementación</b>.' };
+  if (/MailApp|permis|authoriz|autoriz/i.test(t)) return { ok: false, msg: 'Falta darle permiso a Google para mandar correos. En script.google.com elige la función <b>probar</b>, toca <b>Ejecutar</b> y acepta los permisos.' };
+  const err = (t.match(/(Exception|Error|TypeError|ReferenceError)[^<]{0,160}/) || [])[0];
+  return { ok: false, msg: 'Google respondió con un problema' + (err ? `: <code>${err.replace(/</g, '')}</code>` : '.') + ' Lo más seguro es copiar el código otra vez (botón <b>Cambiar</b>), pegarlo en Google y hacer una <b>Nueva implementación</b>.' };
 }
 
 // Textos de cada aviso

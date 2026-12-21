@@ -4,7 +4,7 @@ import * as DB from './db.js';
 import * as M from './model.js';
 import { productSVG, ICONOS_OTROS, otroSVG } from './icons.js';
 import { cargarCatalogo, PRECIO_PULGADA } from './catalogo.js';
-import { AVISOS, scriptGoogle, avisar } from './notify.js';
+import { AVISOS, scriptGoogle, avisar, probarCorreo } from './notify.js';
 import { state, SCREENS, ACT, esc, val, num, me, can, toast, done, openSheet, closeSheet, go, render, moneyInput, avatar, confirmSheet, COLORES, download, copy } from './ui.js';
 
 const sinPermiso = { title: 'Sin permiso', html: '<div class="card">No tienes permiso para ver esto.</div>' };
@@ -587,7 +587,7 @@ ACT.correoAyuda = () => {
       <li>Toca <button class="btn sm" data-act="correoCopiar">Copiar código</button></li>
       <li>Entra a <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener"><b>script.google.com</b></a> con tu cuenta de Google. Se abre un proyecto nuevo: borra lo que tiene y pega el código.</li>
       <li>Arriba elige la función <b>probar</b> y toca <b>Ejecutar</b>. Google pide permiso: toca <b>Revisar permisos</b>, elige tu cuenta, <b>Configuración avanzada</b> → <b>Ir a…</b> → <b>Permitir</b>. Te llegará un correo de prueba.</li>
-      <li>Toca <b>Implementar → Nueva implementación</b>. En el engranaje elige <b>Aplicación web</b>. En "Quién tiene acceso" elige <b>Cualquier persona</b>. Toca <b>Implementar</b> y copia la <b>URL de la aplicación web</b>.</li>
+      <li>Toca <b>Implementar → Nueva implementación</b> (si cambias el código, tienes que hacer otra implementación nueva y pegar la URL nueva). En el engranaje elige <b>Aplicación web</b>. En "Quién tiene acceso" elige <b>Cualquier persona</b>. Toca <b>Implementar</b> y copia la <b>URL de la aplicación web</b>.</li>
       <li>Pégala aquí:</li>
     </ol>
     <input id="crU" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(cfg.correoUrl || '')}" autocomplete="off">
@@ -599,14 +599,17 @@ ACT.correoAyuda = () => {
         if (!/@/.test(correos)) return toast('Escribe al menos un correo');
         if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/.test(url)) return toast('Pega la URL que termina en /exec');
         DB.put('config', { ...cfg, id: 'config', correos, correoUrl: url, correoClave: clave });
-        avisar('Prueba de avisos', ['Los avisos por correo de la app quedaron funcionando.']);
-        closeSheet(); render(); done('Avisos activados', 'Revisa tu correo');
+        closeSheet(); render(); ACT.correoProbar();
       });
     },
   });
 };
 ACT.correoCopiar = () => copy(scriptGoogle(val('crC'), state._correoClave));
-ACT.correoProbar = () => { avisar('Prueba de avisos', ['Este es un correo de prueba.']); toast('Correo de prueba enviado'); };
+ACT.correoProbar = async () => {
+  openSheet('Probando el correo…', '<p class="muted">Esperando respuesta de Google…</p>');
+  const r = await probarCorreo();
+  openSheet(r.ok ? '✅ Correo enviado' : 'El correo no salió', `<p style="line-height:1.5">${r.msg}</p><button class="btn primary block mt" data-act="closeSheet">Entendido</button>${r.ok ? '' : '<button class="btn block mt" data-act="correoAyuda">Ver los pasos de nuevo</button>'}`);
+};
 ACT.correoQuitar = () => confirmSheet('¿Desactivar los avisos por correo?', '', 'Desactivar', () => { const c = DB.get('config', 'config'); DB.put('config', { ...c, correoUrl: '' }); render(); }, true);
 
 ACT.borrarPrueba = () => {
