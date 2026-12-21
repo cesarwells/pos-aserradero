@@ -89,7 +89,12 @@ function renderApp() {
     ${tabs()}`);
   if (out.mount) out.mount(app);
 }
-setRender(renderApp);
+// El carro actual también se guarda en el celular, por si la app se recarga
+const LS_CARRO = 'pos_aserradero_carro_v1';
+try { const c = JSON.parse(localStorage.getItem(LS_CARRO) || 'null'); if (c && c.cart && c.cart.length) { state.cart = c.cart; state.conIva = !!c.conIva; state.descuento = c.descuento || 0; } } catch {}
+const guardarCarro = () => { try { localStorage.setItem(LS_CARRO, JSON.stringify({ cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0 })); } catch {} };
+window.addEventListener('pagehide', guardarCarro);
+setRender(() => { guardarCarro(); renderApp(); });
 
 DB.onChange(info => {
   if (info.local) return; // los cambios locales ya redibujan
@@ -425,9 +430,11 @@ ACT.toggleAcabando = d => {
 
 // Carro
 // ---------- Ventas en espera (se guardan en este celular) ----------
+// Se guardan en la nube (todos los celulares las ven) y sobreviven si la app se recarga.
 const LS_ESPERA = 'pos_aserradero_espera_v1';
-const esperas = () => { try { return JSON.parse(localStorage.getItem(LS_ESPERA) || '[]'); } catch { return []; } };
-const guardarEsperas = l => localStorage.setItem(LS_ESPERA, JSON.stringify(l));
+const esperas = () => DB.all('esperas').sort((a, b) => a.ts - b.ts);
+// Las que quedaron guardadas solo en el celular (versión anterior) pasan a la nube
+try { for (const e of JSON.parse(localStorage.getItem(LS_ESPERA) || '[]')) if (!DB.get('esperas', e.id)) DB.put('esperas', e); localStorage.removeItem(LS_ESPERA); } catch {}
 function franjaEspera() {
   const l = esperas();
   const hechas = DB.all('ventas').filter(v => v.dia === M.hoy() && !v.anulada).length;
@@ -435,9 +442,7 @@ function franjaEspera() {
   return `<div class="espera">${l.length ? '<span class="lbl">⏸ En espera</span>' + l.map(e => `<button data-act="retomar" data-id="${e.id}"><b>${esc(e.nombre || M.hora(e.ts))}</b> ${M.fmt$(e.cart.reduce((s, x) => s + x.total, 0))}</button>`).join('') : ''}${hechas ? `<button class="ver" data-act="go" data-to="ventas">🧾 Ventas de hoy (${hechas}) ›</button>` : ''}</div>`;
 }
 function ponerEnEspera(nombre) {
-  const l = esperas();
-  l.push({ id: 'e' + Date.now(), ts: Date.now(), nombre: nombre || '', userId: state.user, cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0 });
-  guardarEsperas(l);
+  DB.put('esperas', { ts: Date.now(), nombre: nombre || '', userId: state.user, cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0 });
   state.cart = []; state.conIva = false; state.descuento = 0;
 }
 ACT.enEspera = () => {
@@ -449,9 +454,8 @@ ACT.enEspera = () => {
   });
 };
 ACT.retomar = d => {
-  const l = esperas(); const e = l.find(x => x.id === d.id); if (!e) return render();
-  const resto = l.filter(x => x.id !== d.id);
-  guardarEsperas(resto);
+  const e = DB.get('esperas', d.id); if (!e || e._del) return render();
+  DB.remove('esperas', d.id);
   if (state.cart.length) { ponerEnEspera(''); toast('La venta que tenías quedó en espera'); }
   state.cart = e.cart; state.conIva = e.conIva; state.descuento = e.descuento;
   render(); ACT.verCarro();
