@@ -110,7 +110,7 @@ ACT.crearAdmin = () => {
   const u = DB.put('usuarios', { nombre, pin, rol: 'admin', color: '#8a4b1f' });
   DB.put('config', { id: 'config', ...(DB.get('config', 'config') || {}), negocio: neg || 'Aserradero', destinatarios: [], horaCierre: '19:00' });
   login(u.id);
-  toast('¡Listo! Ahora agrega tus productos en Más → Productos');
+  toast('¡Listo! Ahora carga los productos');
 };
 
 function logo() {

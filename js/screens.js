@@ -117,9 +117,14 @@ ACT.chip = (d, el) => { el.parentElement.querySelectorAll('button').forEach(b =>
 // ---------- Caja ----------
 ACT.abrirCaja = () => {
   const dia = M.hoy();
+  // Lo que quedó en caja el último día trabajado (lo contado al cerrar)
+  const ant = DB.all('cajas').filter(c => c.dia < dia).sort((x, y) => y.dia.localeCompare(x.dia))[0];
+  let quedo = null;
+  if (ant) quedo = ant.cerrada ? Number(ant.conteo) || 0 : M.datosDia(ant.dia).esperado;
   openSheet('Abrir la caja', `
-    <p style="margin-top:0">¿Con cuánta plata en sencillo parte la caja hoy?</p>
-    ${moneyInput('cjSen', '')}
+    <p style="margin-top:0">¿Con cuánta plata parte la caja hoy?</p>
+    ${quedo != null ? `<div class="banner info" style="margin-bottom:10px"><div class="grow">${ant.cerrada ? 'Al cerrar' : 'Según el sistema'}, el ${M.fechaLarga(ant.dia).toLowerCase()} quedaron <b>${M.fmt$(quedo)}</b> en caja. Si alguien sacó plata, cambia el monto.</div></div>` : ''}
+    ${moneyInput('cjSen', quedo ?? '')}
     <button class="btn primary block mt" id="cjOk">Abrir caja</button>`, {
     focus: 'cjSen',
     mount: el => el.querySelector('#cjOk').addEventListener('click', () => {
