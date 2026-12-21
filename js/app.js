@@ -276,6 +276,7 @@ SCREENS.vender = () => {
       if (!list.length) body = `<div class="card muted">Aquí van los productos que más se venden.${can('admin') ? ' Márcalos con ⭐ en Más → Productos.' : ''}</div>`;
       else body = `<div class="grid">${list.map(p => tile(p, true)).join('')}</div>`;
       body += `<div class="btns mt"><button class="btn" data-act="vTab" data-v="${M.LARGOS[0]}" style="min-height:70px;font-size:1.15rem">📏 Otras medidas</button><button class="btn" data-act="vTab" data-v="otros" style="min-height:70px;font-size:1.15rem">🪣 Aserrín y otros</button></div>
+        <button class="btn block mt" data-act="especial" style="min-height:60px;font-size:1.1rem">✏️ Pedido especial (otra medida)</button>
         <button class="btn ghost block mt" data-act="vTab" data-v="buscar">🔍 Buscar una medida</button>
         ${can('admin') ? '<button class="btn ghost block sm" data-act="ordenarPrincipal">✏️ Agregar u ordenar productos de esta pantalla</button>' : ''}`;
     } else if (t === 'otros') {
@@ -288,7 +289,7 @@ SCREENS.vender = () => {
         list = prods.filter(p => (M.nombreProducto(p, true) + ' ' + (p.kind === 'madera' ? `${p.grosor}x${p.ancho}` : '')).toLowerCase().replace(/\s/g, '').replace(/×/g, 'x').includes(q)).sort(M.ordenProductos);
         body += list.length ? `<div class="grid" id="resBuscar">${list.slice(0, 60).map(p => tile(p, true)).join('')}</div>` : '<div class="card muted" id="resBuscar">No se encontró nada.</div>';
       } else body += '<div id="resBuscar"></div>';
-      body += '<button class="btn block mt" data-act="especial">✏️ ¿No está? Vender una medida especial</button>';
+      body += '<button class="btn block mt" data-act="especial">✏️ ¿No está? Pedido especial</button>';
     } else {
       list = prods.filter(p => p.kind === 'madera' && p.largo === t);
       const grosores = [...new Set(list.map(p => Number(p.grosor)))].sort((a, b) => a - b);
@@ -311,7 +312,7 @@ SCREENS.vender = () => {
         if (!g.length) continue;
         body += `<div class="section-title">${titulo} de ${M.fmtN(gsel)} · ${t} m</div><div class="grid">${g.map(p => tile(p)).join('')}</div>`;
       }
-      body += `<button class="btn block mt" data-act="especial" data-largo="${t}">✏️ ¿No está? Medida especial de ${t} m</button>`;
+      body += `<button class="btn block mt" data-act="especial" data-largo="${t}">✏️ ¿No está? Pedido especial de ${t} m</button>`;
     }
   }
   const nItems = state.cart.length;

@@ -6,7 +6,7 @@ const L320 = '3,20';
 // Precio de la pulgada según largo (sin IVA). 2×5 = 1 pulgada.
 export const PRECIO_PULGADA = { '3,20': 3500, '4,10': 8000, '5,10': 10000 };
 // En 3,20 las piezas anchas valen más por pulgada: ancho 9 = $4.000, ancho 10 o más = $4.500
-export const valorPulgada = (a, largo) => largo === L320 ? (a >= 10 ? 4500 : a === 9 ? 4000 : 3500) : (PRECIO_PULGADA[largo] || 0);
+export const valorPulgada = (a, largo) => largo === L320 ? (a >= 10 ? 4500 : a >= 9 ? 4000 : 3500) : (PRECIO_PULGADA[largo] || 0);
 export const precioPieza = (g, a, largo) => Math.round((g * a / 10) * valorPulgada(Math.max(g, a), largo) / 10) * 10;
 const precioViejo = (g, a, largo) => Math.round((g * a / 10) * (PRECIO_PULGADA[largo] || 0) / 10) * 10;
 export const CATALOGO = [];

@@ -4,6 +4,7 @@ import * as M from './model.js';
 import { state, SCREENS, ACT, esc, val, num, can, toast, done, openSheet, closeSheet, go, render, moneyInput, confirmSheet } from './ui.js';
 import { elegirCliente } from './app.js';
 import { AVISOS } from './notify.js';
+import { precioPieza, valorPulgada } from './catalogo.js';
 
 export const ESTADOS = {
   pendiente: { nombre: 'Pendiente', pill: 'warn' },
@@ -197,25 +198,46 @@ ACT.entregarPedido = d => {
 };
 
 // Medida especial (madera que no está en la lista)
+// Medida especial: la app calcula el precio por pulgada; se puede cambiar.
+// Por defecto NO queda guardada en la lista de productos.
 ACT.especial = d => {
   const largo = d.largo || M.LARGOS[0];
-  openSheet('Medida especial', `
-    <p class="muted" style="margin-top:0">Para madera que no está en la lista (se agrega solo a esta venta o pedido).</p>
-    <label>Tipo</label><div class="chips" id="esT">${Object.entries(M.TIPOS).map(([k, n], i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${k}">${n}</button>`).join('')}</div>
-    <div class="row"><div class="grow"><label>Grosor</label><input id="esG" inputmode="decimal" placeholder="1"></div><div style="padding-top:40px;font-size:1.4rem">×</div><div class="grow"><label>Ancho</label><input id="esA" inputmode="decimal" placeholder="12"></div></div>
-    <label>Largo</label><div class="chips" id="esL">${M.LARGOS.map(l => `<button class="${l === largo ? 'on' : ''}" data-act="chip" data-v="${l}">${l} m</button>`).join('')}</div>
-    <label>Calidad</label><div class="chips" id="esC">${[['primera', 'De primera'], ['segunda', 'Segunda'], ['', 'Sin calidad']].map(([k, n], i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${k}">${n}</button>`).join('')}</div>
-    <div class="row"><div style="width:120px"><label>Cantidad</label><input id="esQ" inputmode="numeric" value="1"></div><div class="grow"><label>Precio c/u</label>${moneyInput('esP', '')}</div></div>
-    <button class="btn primary block mt" id="esOk">Agregar</button>`, {
+  const chips = (id, opts, on) => `<div class="chips" id="${id}">${opts.map(([k, n]) => `<button class="${k === on ? 'on' : ''}" data-act="chip" data-v="${k}">${n}</button>`).join('')}</div>`;
+  openSheet('Pedido especial', `
+    <p class="muted" style="margin-top:0">Para una medida que no está en la lista. El precio se calcula solo.</p>
+    <div class="row"><div class="grow"><label>Grosor</label><input id="esG" inputmode="decimal" placeholder="1,5"></div><div style="padding-top:40px;font-size:1.4rem">×</div><div class="grow"><label>Ancho</label><input id="esA" inputmode="decimal" placeholder="6"></div></div>
+    <label>Largo</label>${chips('esL', M.LARGOS.map(l => [l, l + ' m']), largo)}
+    <label>Tipo</label>${chips('esT', Object.entries(M.TIPOS), 'tabla')}
+    <div class="row"><div style="width:120px"><label>Cantidad</label><input id="esQ" inputmode="numeric" value="1"></div><div class="grow"><label>Precio c/u <small id="esInfo"></small></label>${moneyInput('esP', '')}</div></div>
+    <div class="total-line"><span>Total</span><b id="esTot">$0</b></div>
+    ${can('admin') ? `<label>¿Guardar esta medida en la lista de productos?</label>${chips('esS', [['no', 'No, solo esta vez'], ['si', 'Sí, guardarla']], 'no')}` : ''}
+    <button class="btn primary block mt" id="esOk">Agregar a la venta</button>`, {
     focus: 'esG',
-    mount: el => el.querySelector('#esOk').addEventListener('click', () => {
-      const g = num('esG'), a = num('esA'), q = num('esQ'), pr = num('esP');
-      if (!(g > 0 && a > 0)) return toast('Escribe la medida');
-      if (!(q > 0)) return toast('Escribe la cantidad');
-      if (!(pr >= 0)) return toast('Escribe el precio');
-      const prod = { id: null, kind: 'madera', tipo: el.querySelector('#esT .on').dataset.v, grosor: g, ancho: a, largo: el.querySelector('#esL .on').dataset.v, calidad: el.querySelector('#esC .on').dataset.v };
-      state.cart.push({ ...M.lineaDesdeProducto(prod, q, pr), especial: true });
-      closeSheet(); render(); toast('Agregado');
-    }),
+    mount: el => {
+      let manual = false, tipoTocado = false;
+      const sel = id => el.querySelector(`#${id} .on`)?.dataset.v;
+      const upd = () => {
+        const g = num('esG'), a = num('esA'), L = sel('esL');
+        if (!tipoTocado && g > 0) el.querySelectorAll('#esT button').forEach(b => b.classList.toggle('on', b.dataset.v === (g >= 2 ? 'palo' : 'tabla')));
+        const pi = g > 0 && a > 0 ? g * a / 10 : 0;
+        if (!manual) { const i = el.querySelector('#esP'); const pr = pi ? precioPieza(g, a, L) : 0; i.value = pr ? pr.toLocaleString('es-CL') : ''; }
+        el.querySelector('#esInfo').textContent = pi ? `(${M.fmtN(pi)} pulg. × ${M.fmt$(valorPulgada(Math.max(g, a), L))})` : '';
+        el.querySelector('#esTot').textContent = M.fmt$((num('esQ') || 0) * (num('esP') || 0));
+      };
+      el.addEventListener('input', e => { if (e.target.id === 'esP') manual = true; upd(); });
+      el.addEventListener('click', e => { const c = e.target.closest('[data-act=chip]'); if (c) { if (c.closest('#esT')) tipoTocado = true; setTimeout(upd, 0); } });
+      el.querySelector('#esOk').addEventListener('click', () => {
+        const g = num('esG'), a = num('esA'), q = num('esQ'), pr = num('esP');
+        if (!(g > 0 && a > 0)) return toast('Escribe la medida');
+        if (!(q > 0)) return toast('Escribe la cantidad');
+        if (!(pr > 0)) return toast('Escribe el precio');
+        let prod = { id: null, kind: 'madera', tipo: sel('esT'), grosor: g, ancho: a, largo: sel('esL'), calidad: '' };
+        const existe = DB.all('productos').find(x => x.kind === 'madera' && x.activo !== false && x.tipo === prod.tipo && Number(x.grosor) === g && Number(x.ancho) === a && x.largo === prod.largo && !x.calidad);
+        if (existe) prod = existe;
+        else if (sel('esS') === 'si') prod = DB.put('productos', { ...prod, id: undefined, precio: pr, activo: true, destacado: false, orden: 900 });
+        state.cart.push({ ...M.lineaDesdeProducto(prod, q, pr), especial: !prod.id });
+        closeSheet(); render(); toast(existe ? 'Esa medida ya estaba en la lista: agregada' : sel('esS') === 'si' ? 'Agregado y guardado en la lista' : 'Agregado');
+      });
+    },
   });
 };
