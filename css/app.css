@@ -120,6 +120,11 @@ a { color: var(--brand); }
 .chips button { padding: 8px 14px; border-radius: 12px; background: #fff; border: 2px solid var(--line); font-weight: 700; }
 .chips button.on { border-color: var(--brand-2); background: var(--brand-soft); color: var(--brand); }
 
+.grosores { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; margin-bottom: 6px; }
+.grosores button { background: #fff; border: 2px solid var(--line); border-radius: 16px; padding: 10px 4px; display: flex; flex-direction: column; align-items: center; font-size: 1.15rem; }
+.grosores button small { color: var(--muted); font-size: .8rem; }
+.grosores button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.grosores button.on small { color: #f3e3d1; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .tile {
   position: relative; background: #fff; border-radius: 20px; box-shadow: var(--shadow);

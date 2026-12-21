@@ -257,21 +257,25 @@ SCREENS.vender = () => {
       body += '<button class="btn block mt" data-act="especial">✏️ ¿No está? Vender una medida especial</button>';
     } else {
       list = prods.filter(p => p.kind === 'madera' && p.largo === t);
-      const grosores = [...new Set(list.map(p => p.grosor))].sort((a, b) => a - b);
-      const tipos = ['tabla', 'tapa', 'palo'].filter(x => list.some(p => p.tipo === x));
-      if (state.venderGrosor !== 'todos' && !grosores.includes(Number(state.venderGrosor))) state.venderGrosor = 'todos';
-      if (tipos.length > 1 || grosores.length > 1) {
-        body += `<div class="chips">
-          ${tipos.length > 1 ? `<button class="${state.venderTipo === 'todos' ? 'on' : ''}" data-act="fTipo" data-v="todos">Todo</button>${tipos.map(x => `<button class="${state.venderTipo === x ? 'on' : ''}" data-act="fTipo" data-v="${x}">${M.TIPOS[x]}s</button>`).join('')}` : ''}
-          ${grosores.length > 1 ? `<span style="width:10px"></span><button class="${state.venderGrosor === 'todos' ? 'on' : ''}" data-act="fGrosor" data-v="todos">Todos</button>${grosores.map(g => `<button class="${String(state.venderGrosor) === String(g) ? 'on' : ''}" data-act="fGrosor" data-v="${g}">${M.fmtN(g)}×</button>`).join('')}` : ''}
-        </div>`;
+      const grosores = [...new Set(list.map(p => Number(p.grosor)))].sort((a, b) => a - b);
+      if (!grosores.includes(Number(state.venderGrosor))) state.venderGrosor = grosores[0];
+      const gsel = Number(state.venderGrosor);
+      if (grosores.length > 1) {
+        body += `<div class="grosores">${grosores.map(g => `<button class="${g === gsel ? 'on' : ''}" data-act="fGrosor" data-v="${g}"><b>De ${M.fmtN(g)}</b><small>${M.fmtN(g)}×…</small></button>`).join('')}</div>`;
       }
-      const vis = list.filter(p => (state.venderTipo === 'todos' || p.tipo === state.venderTipo) && (state.venderGrosor === 'todos' || String(p.grosor) === String(state.venderGrosor)));
+      const vis = list.filter(p => Number(p.grosor) === gsel);
       if (!vis.length) body += `<div class="card muted">No hay productos de ${t} m.</div>`;
-      for (const tp of ['tabla', 'tapa', 'palo']) {
-        const g = vis.filter(p => p.tipo === tp).sort(M.ordenProductos);
+      const grupos = [
+        ['Tablas', p => p.tipo === 'tabla'],
+        ['Tapas de primera', p => p.tipo === 'tapa' && p.calidad === 'primera'],
+        ['Tapas de segunda (canto muerto)', p => p.tipo === 'tapa' && p.calidad === 'segunda'],
+        ['Tapas', p => p.tipo === 'tapa' && !p.calidad],
+        ['Palos', p => p.tipo === 'palo'],
+      ];
+      for (const [titulo, f] of grupos) {
+        const g = vis.filter(f).sort(M.ordenProductos);
         if (!g.length) continue;
-        body += `<div class="section-title">${M.TIPOS[tp]}s · ${t} m</div><div class="grid">${g.map(p => tile(p)).join('')}</div>`;
+        body += `<div class="section-title">${titulo} de ${M.fmtN(gsel)} · ${t} m</div><div class="grid">${g.map(p => tile(p)).join('')}</div>`;
       }
       body += `<button class="btn block mt" data-act="especial" data-largo="${t}">✏️ ¿No está? Medida especial de ${t} m</button>`;
     }
