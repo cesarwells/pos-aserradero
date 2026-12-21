@@ -6,6 +6,7 @@ import { iconize } from './ic.js';
 import { state, SCREENS, ACT, esc, $, val, num, me, can, toast, done, openSheet, closeSheet, sheetOpen, go, render, setRender, moneyInput, avatar, confirmSheet } from './ui.js';
 import './screens.js';
 import './admin.js';
+import './cubicacion.js';
 import { pedidoDesdeCarro, senaDe } from './pedidos.js';
 import { AVISOS } from './notify.js';
 import { completarCatalogo } from './catalogo.js';

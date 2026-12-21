@@ -418,6 +418,7 @@ SCREENS.mas = () => {
     ['reportes', '📊', 'Reportes', 'Semana, mes, pulgadas', can('reportes')],
     ['gastos', '🧮', 'Gastos', 'Luz, sueldos, otros', can('gastos')],
     ['compras', '🌲', 'Compras de madera', 'Trozos y proveedores', can('gastos')],
+    ['cubicacion', '📏', 'Cubicación', 'Contar trozos y m³', can('admin')],
     ['productos', '🪵', 'Productos y precios', 'Agregar y editar', can('admin')],
     ['usuarios', '👥', 'Usuarios', 'Vendedores y claves', can('admin')],
     ['config', '⚙️', 'Configuración', 'Informe, nube, respaldo', can('admin')],
