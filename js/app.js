@@ -2,6 +2,7 @@
 import * as DB from './db.js';
 import * as M from './model.js';
 import { productSVG } from './icons.js';
+import { iconize } from './ic.js';
 import { state, SCREENS, ACT, esc, $, val, num, me, can, toast, done, openSheet, closeSheet, sheetOpen, go, render, setRender, moneyInput, avatar, confirmSheet } from './ui.js';
 import './screens.js';
 import './admin.js';
@@ -50,12 +51,12 @@ function tabs() {
 function renderApp() {
   const app = document.getElementById('app');
   const u = me();
-  if (!DB.all('usuarios').length) { app.innerHTML = SCREENS.setup(); return; }
-  if (!u) { app.innerHTML = SCREENS.login(); return; }
+  if (!DB.all('usuarios').length) { app.innerHTML = iconize(SCREENS.setup()); return; }
+  if (!u) { app.innerHTML = iconize(SCREENS.login()); return; }
   const scr = SCREENS[state.screen] || SCREENS.vender;
   const out = scr(state.params) || {};
   const isRoot = ['vender', 'pedidos', 'fiados', 'caja', 'mas'].includes(state.screen);
-  app.innerHTML = `
+  app.innerHTML = iconize(`
     <header class="topbar">
       ${isRoot ? '' : '<button class="back" data-act="back" aria-label="Volver">‹</button>'}
       <h1>${out.title || ''}</h1>
@@ -64,7 +65,7 @@ function renderApp() {
     </header>
     <main class="main">${out.html || ''}</main>
     ${out.after || ''}
-    ${tabs()}`;
+    ${tabs()}`);
   if (out.mount) out.mount(app);
 }
 setRender(renderApp);

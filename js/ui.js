@@ -1,5 +1,7 @@
 // Utilidades de interfaz compartidas: estado, navegación, hojas y avisos.
 import * as DB from './db.js';
+import { iconize, plain, ic } from './ic.js';
+export { ic };
 
 export const state = {
   user: null,
@@ -43,14 +45,14 @@ let toastTimer;
 export function toast(msg, ms = 2600) {
   const o = document.getElementById('overlay');
   clearTimeout(toastTimer);
-  o.innerHTML = `<div class="toast">${esc(msg)}</div>`;
+  o.innerHTML = `<div class="toast">${esc(plain(msg))}</div>`;
   toastTimer = setTimeout(() => { o.innerHTML = ''; }, ms);
 }
 
 export function done(title = 'Venta guardada', sub = '') {
   const o = document.getElementById('overlay');
   clearTimeout(toastTimer);
-  o.innerHTML = `<div class="done" data-act="closeOverlay"><div><div class="chk">✅</div><h1>${esc(title)}</h1>${sub ? `<p style="font-size:1.2rem">${esc(sub)}</p>` : ''}</div></div>`;
+  o.innerHTML = `<div class="done" data-act="closeOverlay"><div><div class="chk">${ic('check')}</div><h1>${esc(plain(title))}</h1>${sub ? `<p style="font-size:1.2rem">${esc(plain(sub))}</p>` : ''}</div></div>`;
   if (navigator.vibrate) navigator.vibrate(60);
   toastTimer = setTimeout(() => { o.innerHTML = ''; }, 1600);
 }
@@ -61,11 +63,11 @@ let sheetStack = [];
 export function openSheet(title, body, opts = {}) {
   const el = document.getElementById('sheet');
   sheetStack.push({ title, body, opts });
-  el.innerHTML = `<div class="sheet-wrap" data-act="sheetBg"><div class="sheet" role="dialog" aria-label="${esc(title)}">
+  el.innerHTML = iconize(`<div class="sheet-wrap" data-act="sheetBg"><div class="sheet" role="dialog" aria-label="${esc(title)}">
     <div class="grip"></div>
     <div class="sheet-head">${opts.icon || ''}<h2 class="grow">${title}</h2><button class="x" data-act="closeSheet" aria-label="Cerrar">✕</button></div>
     ${body}
-  </div></div>`;
+  </div></div>`);
   document.body.style.overflow = 'hidden';
   if (opts.focus) setTimeout(() => { const f = document.getElementById(opts.focus); if (f) { f.focus(); if (f.select) f.select(); } }, 220);
   if (opts.mount) opts.mount(el.firstElementChild);

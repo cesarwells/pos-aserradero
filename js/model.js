@@ -6,10 +6,10 @@ export const TIPOS = { tabla: 'Tabla', tapa: 'Tapa', palo: 'Palo' };
 export const TIPOS_PL = { tabla: 'tablas', tapa: 'tapas', palo: 'palos' };
 export const CALIDADES = { primera: 'de primera', segunda: 'de segunda' };
 export const PAGOS = {
-  efectivo: { nombre: 'Efectivo', color: '#2e7d32', icon: '💵' },
-  transferencia: { nombre: 'Transferencia', color: '#1565c0', icon: '📲' },
-  tarjeta: { nombre: 'Tarjeta', color: '#6a1b9a', icon: '💳' },
-  fiado: { nombre: 'Fiado', color: '#e65100', icon: '📒' },
+  efectivo: { nombre: 'Efectivo', color: '#2f6b3a', icon: '💵' },
+  transferencia: { nombre: 'Transferencia', color: '#2b5a7d', icon: '📲' },
+  tarjeta: { nombre: 'Tarjeta', color: '#574a70', icon: '💳' },
+  fiado: { nombre: 'Fiado', color: '#a84d16', icon: '📒' },
 };
 export const MOTIVOS_SALIDA = {
   retiro: { nombre: 'Retiro del dueño', gasto: false },
