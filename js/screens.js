@@ -3,6 +3,7 @@ import * as DB from './db.js';
 import * as M from './model.js';
 import { state, SCREENS, ACT, esc, val, num, me, can, toast, done, openSheet, closeSheet, go, render, moneyInput, avatar, confirmSheet, copy } from './ui.js';
 import { clienteForm } from './app.js';
+import { AVISOS } from './notify.js';
 
 const usuarioNombre = id => DB.get('usuarios', id)?.nombre || (DB.all('usuarios', true).find(u => u.id === id)?.nombre) || '¿?';
 const telWa = t => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 9 && d[0] === '9') d = '56' + d; if (d.length === 8) d = '569' + d; return d; };
@@ -106,7 +107,8 @@ ACT.abono = d => {
       const monto = num('abMonto');
       if (!(monto > 0)) return toast('Escribe el monto');
       const medio = el.querySelector('#abMedio .on').dataset.v;
-      DB.put('abonos', { ts: Date.now(), dia: M.hoy(), clienteId: c.id, monto, medio, nota: val('abNota'), userId: state.user, estado: admin ? 'confirmado' : 'pendiente', ...(admin ? { confirmadoPor: state.user, confirmadoTs: Date.now() } : {}) });
+      const ab = DB.put('abonos', { ts: Date.now(), dia: M.hoy(), clienteId: c.id, monto, medio, nota: val('abNota'), userId: state.user, estado: admin ? 'confirmado' : 'pendiente', ...(admin ? { confirmadoPor: state.user, confirmadoTs: Date.now() } : {}) });
+      AVISOS.abono(ab);
       closeSheet(); render();
       done('Pago guardado', `${c.nombre} · ${M.fmt$(monto)}`);
     }),
@@ -154,7 +156,7 @@ ACT.salida = () => {
     mount: el => el.querySelector('#saOk').addEventListener('click', () => {
       const monto = num('saMonto');
       if (!(monto > 0)) return toast('Escribe el monto');
-      DB.put('salidas', { ts: Date.now(), dia: M.hoy(), motivo: el.querySelector('#saMot .on').dataset.v, monto, detalle: val('saDet'), userId: state.user });
+      AVISOS.salida(DB.put('salidas', { ts: Date.now(), dia: M.hoy(), motivo: el.querySelector('#saMot .on').dataset.v, monto, detalle: val('saDet'), userId: state.user }));
       closeSheet(); render(); done('Salida anotada', M.fmt$(monto));
     }),
   });

@@ -7,6 +7,7 @@ import { state, SCREENS, ACT, esc, $, val, num, me, can, toast, done, openSheet,
 import './screens.js';
 import './admin.js';
 import { pedidoDesdeCarro, senaDe } from './pedidos.js';
+import { AVISOS } from './notify.js';
 
 const LS_USER = 'pos_aserradero_usuario';
 
@@ -453,6 +454,8 @@ function guardarVenta(pago, clienteId = null) {
   if (pe && !clienteId) clienteId = pe.clienteId;
   const v = DB.put('ventas', { ts: Date.now(), dia: M.hoy(), userId: state.user, items: state.cart, total, bruto, neto, iva, sena, pago, clienteId: pago === 'fiado' || pe ? clienteId : null, pedidoId: pe ? pe.id : null });
   if (pe) DB.put('pedidos', { ...pe, estado: 'entregado', entregadoTs: Date.now(), entregadoPor: state.user, ventaId: v.id });
+  if (pago === 'fiado') AVISOS.fiado(v);
+  if (pe) AVISOS.pedidoEntregado(pe, v);
   state.pedidoEntrega = null;
   state.conIva = false;
   state.cart = [];

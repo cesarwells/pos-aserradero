@@ -3,6 +3,7 @@ import * as DB from './db.js';
 import * as M from './model.js';
 import { state, SCREENS, ACT, esc, val, num, can, toast, done, openSheet, closeSheet, go, render, moneyInput, confirmSheet } from './ui.js';
 import { elegirCliente } from './app.js';
+import { AVISOS } from './notify.js';
 
 export const ESTADOS = {
   pendiente: { nombre: 'Pendiente', pill: 'warn' },
@@ -48,6 +49,7 @@ function pedidoForm(base, editar = false) {
       if (sena > total) return toast('La seña no puede ser mayor que el total');
       const senas = sena > 0 ? [{ ts: Date.now(), dia: M.hoy(), monto: sena, medio: el.querySelector('#pfM .on').dataset.v, userId: state.user }] : [];
       const p = DB.put('pedidos', { ts: Date.now(), userId: state.user, clienteId: base.clienteId, items: base.items, entrega, nota: val('pfN'), estado: 'pendiente', senas });
+      AVISOS.pedido(p);
       state.cart = [];
       state.armandoPedido = false;
       closeSheet();
@@ -157,7 +159,9 @@ ACT.agregarSena = d => {
       const m = num('asM');
       if (!(m > 0)) return toast('Escribe el monto');
       if (m > falta) return toast('Es más de lo que falta');
-      DB.put('pedidos', { ...p, senas: [...(p.senas || []), { ts: Date.now(), dia: M.hoy(), monto: m, medio: el.querySelector('#asMe .on').dataset.v, userId: state.user }] });
+      const medio = el.querySelector('#asMe .on').dataset.v;
+      DB.put('pedidos', { ...p, senas: [...(p.senas || []), { ts: Date.now(), dia: M.hoy(), monto: m, medio, userId: state.user }] });
+      AVISOS.sena(p, m, medio);
       closeSheet(); render(); done('Seña guardada', M.fmt$(m));
     }),
   });

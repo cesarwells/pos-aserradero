@@ -45,6 +45,7 @@ const P = {
   undo: '<path d="M9 7L4.5 11.5 9 16"/><path d="M4.5 11.5H14a5.5 5.5 0 0 1 0 11h-2"/>',
   truck: '<path d="M2.5 6.5h11v10h-11zM13.5 10h4l3 3.5v3h-7"/><circle cx="6.5" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  mail: '<rect x="3" y="5.5" width="18" height="13" rx="1.5"/><path d="M3.5 6.5l8.5 7 8.5-7"/>',
 };
 
 // Emoji usado en el texto -> ícono
@@ -55,7 +56,7 @@ const MAP = {
   '☁️': 'cloud', '☁': 'cloud', '📴': 'off', '⏳': 'wait', '🧾': 'receipt', '📤': 'send', '💬': 'chat',
   '✅': 'check', '⭐': 'star', '☆': 'starO', '🧮': 'calc', '📊': 'chart', '💸': 'out', '👥': 'users',
   '🌲': 'tree', '⚙️': 'gear', '⚙': 'gear', '📞': 'phone', '📅': 'cal', '🗓️': 'cal', '🗓': 'cal', '📝': 'note',
-  '⬇️': 'down', '⬆️': 'up', '🧪': 'flask', '💲': 'tag', '↩️': 'undo', '🚚': 'truck', '＋': 'plus',
+  '⬇️': 'down', '⬆️': 'up', '🧪': 'flask', '💲': 'tag', '↩️': 'undo', '🚚': 'truck', '＋': 'plus', '✉': 'mail',
 };
 const RE = new RegExp('(' + Object.keys(MAP).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gu');
 

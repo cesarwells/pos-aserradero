@@ -4,6 +4,7 @@ import * as DB from './db.js';
 import * as M from './model.js';
 import { productSVG, ICONOS_OTROS, otroSVG } from './icons.js';
 import { cargarCatalogo, PRECIO_PULGADA } from './catalogo.js';
+import { AVISOS, scriptGoogle, avisar } from './notify.js';
 import { state, SCREENS, ACT, esc, val, num, me, can, toast, done, openSheet, closeSheet, go, render, moneyInput, avatar, confirmSheet, COLORES, download, copy } from './ui.js';
 
 const sinPermiso = { title: 'Sin permiso', html: '<div class="card">No tienes permiso para ver esto.</div>' };
@@ -280,6 +281,14 @@ SCREENS.config = () => {
         <button class="btn primary block" data-act="nubeAyuda">Conectar la nube paso a paso</button>`}
     </div>
     <div class="card">
+      <h2>✉ Avisos por correo</h2>
+      ${cfg.correoUrl ? `<p class="ok" style="margin-top:0">Activados. Llegan a: <b>${esc(cfg.correos || '')}</b></p>
+        <p class="small muted">Se avisa cada fiado, pedido, seña, pago de fiado, salida de plata, gasto y compra de madera.</p>
+        <div class="btns"><button class="btn sm" data-act="correoProbar">Mandar correo de prueba</button><button class="btn sm" data-act="correoAyuda">Cambiar</button><button class="btn sm danger" data-act="correoQuitar">Desactivar</button></div>`
+      : `<p class="muted" style="margin-top:0">Recibe un correo por cada fiado, pedido, pago de fiado, salida de plata, gasto o compra. Es gratis y se configura una vez (5 minutos).</p>
+        <button class="btn primary block" data-act="correoAyuda">Activar avisos por correo</button>`}
+    </div>
+    <div class="card">
       <h2>Respaldo</h2>
       <p class="muted" style="margin-top:0">Descarga una copia de todos los datos por si acaso.</p>
       <div class="btns"><button class="btn" data-act="respaldo">⬇️ Descargar respaldo</button><label class="btn" style="margin:0">⬆️ Cargar respaldo<input type="file" id="cfImp" accept=".json" class="hidden"></label></div>
@@ -434,7 +443,9 @@ ACT.gasto = d => {
       el.querySelector('#gaOk').addEventListener('click', () => {
         const monto = num('gaM');
         if (!(monto > 0)) return toast('Escribe el monto');
-        DB.put('gastos', { ...g, ts: g.ts || Date.now(), userId: g.userId || state.user, categoria: el.querySelector('#gaC .on')?.dataset.v || 'Otros', monto, detalle: val('gaD'), fecha: val('gaF') || M.hoy() });
+        const nuevoG = !g.id;
+        const gr = DB.put('gastos', { ...g, ts: g.ts || Date.now(), userId: g.userId || state.user, categoria: el.querySelector('#gaC .on')?.dataset.v || 'Otros', monto, detalle: val('gaD'), fecha: val('gaF') || M.hoy() });
+        if (nuevoG) AVISOS.gasto(gr);
         closeSheet(); render(); toast('Gasto guardado');
       });
       el.querySelector('#gaDel')?.addEventListener('click', () => confirmSheet('¿Borrar gasto?', '', 'Borrar', () => { DB.remove('gastos', g.id); render(); }, true));
@@ -465,7 +476,9 @@ ACT.compra = d => {
       el.querySelector('#coOk').addEventListener('click', () => {
         const monto = num('coM');
         if (!(monto > 0)) return toast('Escribe el monto');
-        DB.put('compras', { ...c, ts: c.ts || Date.now(), userId: c.userId || state.user, proveedor: val('coP'), detalle: val('coD'), cantidad: val('coQ'), monto, fecha: val('coF') || M.hoy(), pagado: !el.querySelector('#coPend').checked });
+        const nuevoC = !c.id;
+        const cr = DB.put('compras', { ...c, ts: c.ts || Date.now(), userId: c.userId || state.user, proveedor: val('coP'), detalle: val('coD'), cantidad: val('coQ'), monto, fecha: val('coF') || M.hoy(), pagado: !el.querySelector('#coPend').checked });
+        if (nuevoC) AVISOS.compra(cr);
         closeSheet(); render(); toast('Compra guardada');
       });
       el.querySelector('#coDel')?.addEventListener('click', () => confirmSheet('¿Borrar compra?', '', 'Borrar', () => { DB.remove('compras', c.id); render(); }, true));
@@ -553,3 +566,36 @@ ACT.informeDia = () => {
     mount: el => el.querySelector('#idOk').addEventListener('click', () => go('cierre', { dia: val('idD') || M.hoy() })),
   });
 };
+
+// ================= AVISOS POR CORREO =================
+ACT.correoAyuda = () => {
+  const cfg = DB.get('config', 'config') || { id: 'config' };
+  const clave = cfg.correoClave || Array.from(crypto.getRandomValues(new Uint8Array(12))).map(b => b.toString(16).padStart(2, '0')).join('');
+  openSheet('Avisos por correo', `
+    <label>¿A qué correos llegan los avisos? <small>(separados por coma)</small></label>
+    <input id="crC" type="email" multiple value="${esc(cfg.correos || '')}" placeholder="nombre@gmail.com, otro@gmail.com" autocomplete="off">
+    <ol style="padding-left:20px;line-height:1.55">
+      <li>Toca <button class="btn sm" data-act="correoCopiar">Copiar código</button></li>
+      <li>Entra a <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener"><b>script.google.com</b></a> con tu cuenta de Google. Se abre un proyecto nuevo: borra lo que tiene y pega el código.</li>
+      <li>Arriba elige la función <b>probar</b> y toca <b>Ejecutar</b>. Google pide permiso: toca <b>Revisar permisos</b>, elige tu cuenta, <b>Configuración avanzada</b> → <b>Ir a…</b> → <b>Permitir</b>. Te llegará un correo de prueba.</li>
+      <li>Toca <b>Implementar → Nueva implementación</b>. En el engranaje elige <b>Aplicación web</b>. En "Quién tiene acceso" elige <b>Cualquier persona</b>. Toca <b>Implementar</b> y copia la <b>URL de la aplicación web</b>.</li>
+      <li>Pégala aquí:</li>
+    </ol>
+    <input id="crU" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(cfg.correoUrl || '')}" autocomplete="off">
+    <button class="btn primary block mt" id="crOk">Guardar y mandar prueba</button>`, {
+    mount: el => {
+      state._correoClave = clave;
+      el.querySelector('#crOk').addEventListener('click', () => {
+        const correos = val('crC'), url = val('crU');
+        if (!/@/.test(correos)) return toast('Escribe al menos un correo');
+        if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/.test(url)) return toast('Pega la URL que termina en /exec');
+        DB.put('config', { ...cfg, id: 'config', correos, correoUrl: url, correoClave: clave });
+        avisar('Prueba de avisos', ['Los avisos por correo de la app quedaron funcionando.']);
+        closeSheet(); render(); done('Avisos activados', 'Revisa tu correo');
+      });
+    },
+  });
+};
+ACT.correoCopiar = () => copy(scriptGoogle(val('crC'), state._correoClave));
+ACT.correoProbar = () => { avisar('Prueba de avisos', ['Este es un correo de prueba.']); toast('Correo de prueba enviado'); };
+ACT.correoQuitar = () => confirmSheet('¿Desactivar los avisos por correo?', '', 'Desactivar', () => { const c = DB.get('config', 'config'); DB.put('config', { ...c, correoUrl: '' }); render(); }, true);
