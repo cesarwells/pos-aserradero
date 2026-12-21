@@ -1,6 +1,6 @@
 // Permite abrir la app sin internet. Los datos se guardan en el celular y se
 // suben a la nube cuando vuelve la conexión.
-const CACHE = 'aserradero-v24';
+const CACHE = 'aserradero-v25';
 const FILES = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/db.js', 'js/model.js', 'js/icons.js', 'js/ui.js', 'js/screens.js', 'js/admin.js', 'js/pedidos.js', 'js/catalogo.js', 'js/ic.js', 'js/notify.js', 'js/cubicacion.js', 'js/informePdf.js', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-latin-700-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2', 'manifest.webmanifest', 'img/icon.svg', 'img/icon-192.png', 'img/icon-512.png'];
 
 self.addEventListener('install', e => {

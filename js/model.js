@@ -147,11 +147,13 @@ export function datosDia(dia) {
   const cierres = (caja && caja.cierres) || [];
   const previos = caja && caja.cerrada ? cierres.slice(0, -1) : cierres;
   const ajuste = previos.reduce((s, x) => s + (Number(x.diferencia) || 0), 0);
-  const esperado = sencillo + porPago.efectivo + abonoEf + senaEf - totalSalidas + ajuste;
+  // Al abrir de nuevo se puede partir con otro monto (se puso o se sacó sencillo)
+  const ajusteApertura = previos.reduce((s, x) => s + (x.reabre && x.reabre.monto != null ? x.reabre.monto - (x.queda ?? x.contado ?? 0) : 0), 0);
+  const esperado = sencillo + porPago.efectivo + abonoEf + senaEf - totalSalidas + ajuste + ajusteApertura;
   const contado = caja && caja.cerrada ? Number(caja.conteo) || 0 : null;
   const diferencia = contado == null ? null : contado - esperado;
   const diferenciaDia = ajuste + (diferencia || 0);
-  return { dia, ventas, abonos, salidas, caja, senas, senaEf, senaOtros, porPago, total, abonoEf, abonoOtros, totalSalidas, sencillo, esperado, contado, diferencia, cierres, ajuste, diferenciaDia };
+  return { dia, ventas, abonos, salidas, caja, senas, senaEf, senaOtros, porPago, total, abonoEf, abonoOtros, totalSalidas, sencillo, esperado, contado, diferencia, cierres, ajuste, ajusteApertura, diferenciaDia };
 }
 
 // Agrupa líneas de venta: por largo (madera) y otros
@@ -261,6 +263,7 @@ export function informeTexto(dia) {
   if (d.senaEf) L.push(`+ Abonos de pedidos en efectivo: ${fmt$(d.senaEf)}`);
   if (d.totalSalidas) L.push(`− Salidas: ${fmt$(d.totalSalidas)}`);
   if (d.ajuste) L.push(`${d.ajuste > 0 ? '+ Sobró' : '− Faltó'} en cierres anteriores: ${fmt$(Math.abs(d.ajuste))}`);
+  if (d.ajusteApertura) L.push(`${d.ajusteApertura > 0 ? '+ Se puso' : '− Se sacó'} al abrir de nuevo: ${fmt$(Math.abs(d.ajusteApertura))}`);
   L.push(`= Debería haber: ${fmt$(d.esperado)}`);
   if (d.cierres.length > 1 || d.cierres.some(x => x.seLleva)) {
     L.push('');

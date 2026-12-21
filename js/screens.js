@@ -186,11 +186,12 @@ SCREENS.caja = () => {
         ${d.senaEf ? `<tr><td>+ Abonos de pedidos en efectivo</td><td class="n">${M.fmt$(d.senaEf)}</td></tr>` : ''}
         <tr><td>− Salidas de plata</td><td class="n bad">${M.fmt$(d.totalSalidas)}</td></tr>
         ${d.ajuste ? `<tr><td>${d.ajuste > 0 ? '+ Sobró' : '− Faltó'} en cierres anteriores</td><td class="n ${d.ajuste < 0 ? 'bad' : ''}">${M.fmt$(Math.abs(d.ajuste))}</td></tr>` : ''}
+        ${d.ajusteApertura ? `<tr><td>${d.ajusteApertura > 0 ? '+ Se puso' : '− Se sacó'} al abrir de nuevo</td><td class="n ${d.ajusteApertura < 0 ? 'bad' : ''}">${M.fmt$(Math.abs(d.ajusteApertura))}</td></tr>` : ''}
         <tr><td><b>= Debería haber</b></td><td class="n"><b>${M.fmt$(d.esperado)}</b></td></tr>
         ${d.contado != null ? `<tr><td>${d.cierres.length && d.cierres[d.cierres.length - 1].seLleva ? 'Quedó en caja' : 'Se contó'}</td><td class="n">${M.fmt$(d.contado)}</td></tr>` : ''}
       </tbody></table>
     </div>
-    ${d.cierres.length ? `<div class="card"><h2>Cierres de hoy</h2><ul class="list">${d.cierres.map((x, i) => `<li><div class="grow"><b>${i + 1}º cierre · ${M.hora(x.ts)}</b> · ${x.auto ? 'automático' : esc(usuarioNombre(x.por))}<div class="muted small">${x.auto ? 'No se contó la plata' : `Contó ${M.fmt$(x.contado)}${x.seLleva ? ` · se llevó ${M.fmt$(x.seLleva)} · quedó ${M.fmt$(x.queda)}` : ''}`}${x.reabre ? ` · se abrió de nuevo a las ${M.hora(x.reabre.ts)} (${esc(usuarioNombre(x.reabre.por))})` : ''}</div></div>${x.auto ? '' : x.diferencia ? `<b class="${x.diferencia > 0 ? 'ok' : 'bad'}">${x.diferencia > 0 ? '+' : '−'}${M.fmt$(Math.abs(x.diferencia))}</b>` : '<b class="ok">cuadró</b>'}</li>`).join('')}</ul></div>` : ''}
+    ${d.cierres.length ? `<div class="card"><h2>Cierres de hoy</h2><ul class="list">${d.cierres.map((x, i) => `<li><div class="grow"><b>${i + 1}º cierre · ${M.hora(x.ts)}</b> · ${x.auto ? 'automático' : esc(usuarioNombre(x.por))}<div class="muted small">${x.auto ? 'No se contó la plata' : `Contó ${M.fmt$(x.contado)}${x.seLleva ? ` · se llevó ${M.fmt$(x.seLleva)} · quedó ${M.fmt$(x.queda)}` : ''}`}${x.reabre ? ` · se abrió de nuevo a las ${M.hora(x.reabre.ts)} con ${M.fmt$(x.reabre.monto ?? x.queda ?? x.contado)} (${esc(usuarioNombre(x.reabre.por))})` : ''}</div></div>${x.auto ? '' : x.diferencia ? `<b class="${x.diferencia > 0 ? 'ok' : 'bad'}">${x.diferencia > 0 ? '+' : '−'}${M.fmt$(Math.abs(x.diferencia))}</b>` : '<b class="ok">cuadró</b>'}</li>`).join('')}</ul></div>` : ''}
     <div class="card">
       <h2>Otros pagos</h2>
       <table class="t"><tbody>
@@ -207,14 +208,28 @@ SCREENS.caja = () => {
       : '<button class="btn primary block" data-act="cerrarDia" style="min-height:68px;font-size:1.25rem">🔒 Cerrar caja</button>'}`;
   return { title: 'Caja de hoy', html };
 };
-// Cualquiera puede volver a abrir la caja (llegó alguien, segundo turno). Parte con lo que quedó.
+// Cualquiera puede volver a abrir la caja (llegó alguien, segundo turno). Pregunta con cuánto parte,
+// con lo que quedó al cerrar ya escrito.
 ACT.reabrir = () => {
   const c = DB.get('cajas', M.hoy());
   if (!c) return;
-  const cierres = (c.cierres || []).slice();
-  if (cierres.length) cierres[cierres.length - 1] = { ...cierres[cierres.length - 1], reabre: { ts: Date.now(), por: state.user } };
-  DB.put('cajas', { ...c, cerrada: false, auto: false, cierres });
-  render(); done('Caja abierta de nuevo', `Parte con ${M.fmt$(Number(c.conteo) || 0)}`);
+  const quedo = Number(c.conteo) || 0;
+  openSheet('Abrir la caja de nuevo', `
+    <p style="margin-top:0">¿Con cuánta plata parte la caja ahora?</p>
+    <div class="banner info" style="margin-bottom:10px"><div class="grow">Al cerrar quedaron <b>${M.fmt$(quedo)}</b> en caja. Si pusiste o sacaste plata, cambia el monto.</div></div>
+    ${moneyInput('rjSen', quedo)}
+    <button class="btn primary block mt" id="rjOk" style="min-height:60px">Abrir caja</button>`, {
+    focus: 'rjSen',
+    mount: el => el.querySelector('#rjOk').addEventListener('click', () => {
+      const s = num('rjSen');
+      if (isNaN(s)) return toast('Escribe con cuánta plata parte');
+      const c2 = DB.get('cajas', M.hoy());
+      const cierres = (c2.cierres || []).slice();
+      if (cierres.length) cierres[cierres.length - 1] = { ...cierres[cierres.length - 1], reabre: { ts: Date.now(), por: state.user, monto: s } };
+      DB.put('cajas', { ...c2, cerrada: false, auto: false, cierres, conteo: cierres.length ? c2.conteo : s });
+      closeSheet(); render(); done('Caja abierta de nuevo', `Parte con ${M.fmt$(s)}`);
+    }),
+  });
 };
 
 ACT.cerrarDia = () => {

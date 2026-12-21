@@ -88,6 +88,7 @@ export async function pdfCierre(dia) {
   if (d.senaEf) cj.push(['+ Abonos de pedidos en efectivo', M.fmt$(d.senaEf)]);
   if (d.totalSalidas) cj.push(['- Salidas de plata', M.fmt$(d.totalSalidas)]);
   if (d.ajuste) cj.push([(d.ajuste > 0 ? '+ Sobró' : '- Faltó') + ' en cierres anteriores', M.fmt$(Math.abs(d.ajuste))]);
+  if (d.ajusteApertura) cj.push([(d.ajusteApertura > 0 ? '+ Se puso' : '- Se sacó') + ' al abrir de nuevo', M.fmt$(Math.abs(d.ajusteApertura))]);
   cj.push(['= Debería haber', M.fmt$(d.esperado)]);
   if (caja && caja.auto) cj.push(['Contado', 'No se contó (cierre automático)']);
   else if (d.contado != null) { cj.push(['Contado', M.fmt$(d.contado)]); cj.push(['Diferencia', d.diferencia === 0 ? 'Cuadra' : (d.diferencia > 0 ? 'Sobran ' : 'Faltan ') + M.fmt$(Math.abs(d.diferencia))]); }
@@ -182,7 +183,7 @@ export async function pdfCierre(dia) {
     add(caja.ts, `Abrió la caja con ${M.fmt$(caja.sencillo || 0)}`, nombreU(caja.abiertaPor));
     for (const x of d.cierres) {
       add(x.ts, x.auto ? 'La caja se cerró sola (22:00)' : `Cerró la caja: contó ${M.fmt$(x.contado)}${x.seLleva ? `, se llevó ${M.fmt$(x.seLleva)}` : ''}${x.diferencia ? `, ${x.diferencia > 0 ? 'sobraron' : 'faltaron'} ${M.fmt$(Math.abs(x.diferencia))}` : ', cuadró'}`, x.auto ? '-' : nombreU(x.por));
-      if (x.reabre) add(x.reabre.ts, `Abrió la caja de nuevo con ${M.fmt$(x.queda ?? x.contado)}`, nombreU(x.reabre.por));
+      if (x.reabre) add(x.reabre.ts, `Abrió la caja de nuevo con ${M.fmt$(x.reabre.monto ?? x.queda ?? x.contado)}`, nombreU(x.reabre.por));
     }
     if (caja.cerrada && !d.cierres.length) add(caja.tsCierre, `Cerró la caja: contó ${M.fmt$(caja.conteo || 0)}`, nombreU(caja.cerradaPor));
   }
