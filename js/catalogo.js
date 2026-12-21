@@ -9,8 +9,7 @@ for (let a = 2; a <= 15; a++) {
   CATALOGO.push({ tipo: 'tapa', grosor: 1, ancho: a, largo: L320, calidad: 'primera' });
   CATALOGO.push({ tipo: 'tapa', grosor: 1, ancho: a, largo: L320, calidad: 'segunda' });
 }
-CATALOGO.push({ tipo: 'palo', grosor: 2, ancho: 3, largo: L320, calidad: '' });
-CATALOGO.push({ tipo: 'palo', grosor: 2, ancho: 4, largo: L320, calidad: '' });
+for (let a = 3; a <= 12; a++) CATALOGO.push({ tipo: 'palo', grosor: 2, ancho: a, largo: L320, calidad: '' });
 
 // Los más vendidos (pantalla principal)
 const DESTACADOS = ['tabla|1|4|3,20|', 'tapa|1|4|3,20|primera', 'tapa|1|4|3,20|segunda', 'palo|2|3|3,20|', 'palo|2|4|3,20|'];
