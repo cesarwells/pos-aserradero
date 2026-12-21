@@ -277,6 +277,7 @@ ACT.verVenta = d => {
   openSheet('Venta de las ' + M.hora(v.ts), `
     <p class="muted" style="margin-top:0">${new Date(v.ts).toLocaleDateString('es-CL')} · vendió ${esc(usuarioNombre(v.userId))}</p>
     <ul class="list">${v.items.map(it => `<li><div class="grow"><b>${esc(M.nombreLinea(it))}</b>${it.kind === 'madera' ? ` <span class="pill">${it.largo} m</span>` : ''}<div class="muted small">${M.fmt$(it.precio)} c/u${it.despacho ? ' + despacho ' + M.fmt$(it.despacho) : ''}${it.kind === 'madera' ? ' · ' + M.fmtN(it.pulgadas) + ' pulgadas' : ''}</div></div><b>${M.fmt$(it.total)}</b></li>`).join('')}</ul>
+    ${v.iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>+${M.fmt$(v.iva)}</b></div>` : ''}
     <div class="total-line"><span>${M.PAGOS[v.pago].icon} ${M.PAGOS[v.pago].nombre}${c ? ' · ' + esc(c.nombre) : ''}</span><b>${M.fmt$(v.total)}</b></div>
     ${v.anulada ? `<div class="banner warn">Anulada por ${esc(usuarioNombre(v.anuladaPor))}</div>` : ''}
     ${puede ? `<button class="btn danger block" data-act="anularVenta" data-id="${v.id}">Anular esta venta</button>${!can('admin') ? '<p class="small muted">Puedes anular tus ventas durante 15 minutos.</p>' : ''}` : ''}`);

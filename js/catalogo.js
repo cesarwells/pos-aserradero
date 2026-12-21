@@ -3,6 +3,9 @@
 import * as DB from './db.js';
 
 const L320 = '3,20';
+// Precio de la pulgada según largo (sin IVA). 2×5 = 1 pulgada.
+export const PRECIO_PULGADA = { '3,20': 3500, '4,10': 8000, '5,10': 10000 };
+export const precioPieza = (g, a, largo) => Math.round((g * a / 10) * (PRECIO_PULGADA[largo] || 0) / 10) * 10;
 export const CATALOGO = [];
 for (let a = 2; a <= 15; a++) {
   CATALOGO.push({ tipo: 'tabla', grosor: 1, ancho: a, largo: L320, calidad: '' });
@@ -18,13 +21,16 @@ const DESTACADOS = ['tabla|1|4|3,20|', 'tapa|1|4|3,20|primera', 'tapa|1|4|3,20|s
 const key = p => [p.tipo, p.grosor, p.ancho, p.largo, p.calidad || ''].join('|');
 
 export function cargarCatalogo() {
-  const existentes = new Set(DB.all('productos').filter(p => p.kind === 'madera').map(key));
+  const madera = DB.all('productos').filter(p => p.kind === 'madera');
+  const existentes = new Set(madera.map(key));
+  // A los que ya estaban sin precio, se les pone el precio por pulgada
+  for (const p of madera) if (!p.precio && PRECIO_PULGADA[p.largo]) DB.put('productos', { ...p, precio: precioPieza(p.grosor, p.ancho, p.largo) });
   let n = 0;
   CATALOGO.forEach((c, i) => {
     const k = key(c);
     if (existentes.has(k)) return;
     const d = DESTACADOS.indexOf(k);
-    DB.put('productos', { kind: 'madera', ...c, precio: 0, activo: true, destacado: d >= 0, orden: d >= 0 ? d + 1 : 100 + i });
+    DB.put('productos', { kind: 'madera', ...c, precio: precioPieza(c.grosor, c.ancho, c.largo), activo: true, destacado: d >= 0, orden: d >= 0 ? d + 1 : 100 + i });
     n++;
   });
   return n;

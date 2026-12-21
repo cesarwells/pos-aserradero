@@ -169,6 +169,8 @@ export function informeTexto(dia) {
   L.push(`*Total vendido: ${fmt$(d.total + d.senaEf + d.senaOtros)}*`);
   for (const k of Object.keys(PAGOS)) if (pagos[k]) L.push(`${PAGOS[k].nombre}: ${fmt$(pagos[k])}`);
   if (d.senas.length) L.push('_(incluye señas de pedidos)_');
+  const ivaDia = d.ventas.reduce((t, v) => t + (v.iva || 0), 0);
+  if (ivaDia) L.push(`IVA cobrado (incluido arriba): ${fmt$(ivaDia)}`);
   L.push('');
   if (d.senas.length) {
     L.push('*Señas de pedidos recibidas*');

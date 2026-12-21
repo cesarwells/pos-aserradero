@@ -3,7 +3,7 @@
 import * as DB from './db.js';
 import * as M from './model.js';
 import { productSVG, ICONOS_OTROS, otroSVG } from './icons.js';
-import { cargarCatalogo } from './catalogo.js';
+import { cargarCatalogo, PRECIO_PULGADA } from './catalogo.js';
 import { state, SCREENS, ACT, esc, val, num, me, can, toast, done, openSheet, closeSheet, go, render, moneyInput, avatar, confirmSheet, COLORES, download, copy } from './ui.js';
 
 const sinPermiso = { title: 'Sin permiso', html: '<div class="card">No tienes permiso para ver esto.</div>' };
@@ -61,8 +61,8 @@ ACT.generador = () => {
     <label>Calidad</label>
     <div class="chips" id="gCal"><button data-act="chipM" data-v="primera" class="on">De primera</button><button data-act="chipM" data-v="segunda">Segunda (canto muerto)</button><button data-act="chipM" data-v="">Sin calidad</button></div>
     <label>Precio <small>(opcional, se puede poner después)</small></label>
-    <div class="chips" id="gModo"><button class="on" data-act="chip" data-v="pieza">Mismo precio por pieza</button><button data-act="chip" data-v="pulgada">Calcular por pulgada</button></div>
-    <div id="gPrecioBox">${moneyInput('gPrecio', '', 'Precio por pieza')}</div>
+    <div class="chips" id="gModo"><button data-act="chip" data-v="pieza">Mismo precio por pieza</button><button class="on" data-act="chip" data-v="pulgada">Calcular por pulgada</button></div>
+    <div id="gPrecioBox"></div>
     <p class="small muted" id="gInfo"></p>
     <button class="btn primary block mt" id="gOk">Crear productos</button>`, {
     mount: el => {
@@ -72,13 +72,14 @@ ACT.generador = () => {
         const larg = sel('gLarg');
         el.querySelector('#gPrecioBox').innerHTML = modo() === 'pieza'
           ? moneyInput('gPrecio', '', 'Precio por pieza')
-          : larg.map(l => `<div class="row" style="margin-bottom:8px"><span style="width:90px;font-weight:700">${l} m</span><div class="grow">${moneyInput('gPP' + l.replace(',', ''), '', 'Precio por pulgada')}</div></div>`).join('') + '<p class="small muted">Ejemplo: si la pulgada vale $1.000, un 2×5 (1 pulgada) vale $1.000 y un 1×4 (0,4) vale $400.</p>';
+          : larg.map(l => `<div class="row" style="margin-bottom:8px"><span style="width:90px;font-weight:700">${l} m</span><div class="grow">${moneyInput('gPP' + l.replace(',', ''), PRECIO_PULGADA[l] || '', 'Precio por pulgada')}</div></div>`).join('') + '<p class="small muted">Ejemplo: si la pulgada vale $1.000, un 2×5 (1 pulgada) vale $1.000 y un 1×4 (0,4) vale $400.</p>';
       };
       const info = () => {
         const n = sel('gAnch').length * sel('gLarg').length * Math.max(1, sel('gCal').length);
         el.querySelector('#gInfo').textContent = n ? `Se crearán hasta ${n} productos.` : '';
       };
       el.addEventListener('click', e => { if (e.target.closest('#gModo, #gLarg')) setTimeout(drawPrecio, 0); setTimeout(info, 0); });
+      drawPrecio();
       el.querySelector('#gOk').addEventListener('click', () => {
         const tipo = sel('gTipo')[0], grosor = Number(sel('gGros')[0]);
         const anch = sel('gAnch').map(Number), larg = sel('gLarg'), cals = sel('gCal');
@@ -181,7 +182,7 @@ ACT.precioMasivo = () => {
   });
 };
 
-ACT.cargarCatalogo = () => { const n = cargarCatalogo(); render(); toast(n ? `Se cargaron ${n} productos` : 'Ya estaban todos cargados'); };
+ACT.cargarCatalogo = (d, el, ev) => { ev && ev.preventDefault && ev.preventDefault(); const n = cargarCatalogo(); render(); toast(n ? `Se cargaron ${n} productos con su precio` : 'Ya estaban todos cargados'); };
 
 // Productos de ejemplo (solo para probar)
 ACT.cargarEjemplo = (d, el, ev) => {

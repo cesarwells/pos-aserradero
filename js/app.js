@@ -391,19 +391,24 @@ ACT.vaciarCarro = () => { state.cart = []; closeSheet(); render(); };
 // Cobro
 function cobrar() {
   if (!state.cart.length) return;
-  const total = state.cart.reduce((s, l) => s + l.total, 0);
+  const neto = state.cart.reduce((s, l) => s + l.total, 0);
+  const iva = state.conIva ? Math.round(neto * 0.19) : 0;
+  const total = neto + iva;
   const pe = state.pedidoEntrega ? DB.get('pedidos', state.pedidoEntrega) : null;
   const sena = pe ? senaDe(pe) : 0;
   const resto = Math.max(0, total - sena);
   openSheet(pe && !resto ? 'Entregar pedido' : '¿Cómo pagó?', `
     <div class="card" style="padding:12px 14px">${state.cart.map(l => `<div class="row small"><span class="grow">${esc(M.nombreLinea(l))}${l.kind === 'madera' ? ` · ${l.largo} m` : ''}</span><b>${M.fmt$(l.total)}</b></div>`).join('')}
+    ${iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>+${M.fmt$(iva)}</b></div>` : ''}
     ${sena ? `<div class="row small ok"><span class="grow">Seña ya pagada</span><b>−${M.fmt$(sena)}</b></div>` : ''}</div>
+    <button class="btn block sm ${state.conIva ? 'primary' : ''}" data-act="toggleIva" style="margin-top:-4px">${state.conIva ? '✔ Con IVA (19%) · tocar para quitar' : '＋ Agregar IVA (19%)'}</button>
     <div class="total-line"><span>${sena ? 'Falta pagar' : 'Total a pagar'}</span><b>${M.fmt$(resto)}</b></div>
     ${pe && !resto ? '<button class="btn ok block" data-act="pagar" data-m="efectivo" style="min-height:80px;font-size:1.3rem">✅ Ya está pagado · Entregar</button>'
     : `<div class="paygrid">${Object.entries(M.PAGOS).map(([k, x]) => `<button class="paybtn" style="background:${x.color}" data-act="pagar" data-m="${k}"><span class="e">${x.icon}</span>${x.nombre}</button>`).join('')}</div>`}
     ${pe ? '' : '<button class="btn block mt" data-act="comoPedido" style="min-height:60px">📋 Es un pedido (se entrega otro día)</button>'}`);
 }
 ACT.comoPedido = () => pedidoDesdeCarro();
+ACT.toggleIva = () => { state.conIva = !state.conIva; cobrar(); };
 ACT.cancelEntrega = () => { state.pedidoEntrega = null; state.cart = []; render(); };
 ACT.cobrar = cobrar;
 ACT.pagar = d => {
@@ -415,14 +420,17 @@ ACT.pagar = d => {
   guardarVenta(d.m);
 };
 function guardarVenta(pago, clienteId = null) {
-  const bruto = state.cart.reduce((s, l) => s + l.total, 0);
+  const neto = state.cart.reduce((s, l) => s + l.total, 0);
+  const iva = state.conIva ? Math.round(neto * 0.19) : 0;
+  const bruto = neto + iva;
   const pe = state.pedidoEntrega ? DB.get('pedidos', state.pedidoEntrega) : null;
   const sena = pe ? Math.min(bruto, senaDe(pe)) : 0;
   const total = bruto - sena;
   if (pe && !clienteId) clienteId = pe.clienteId;
-  const v = DB.put('ventas', { ts: Date.now(), dia: M.hoy(), userId: state.user, items: state.cart, total, bruto, sena, pago, clienteId: pago === 'fiado' || pe ? clienteId : null, pedidoId: pe ? pe.id : null });
+  const v = DB.put('ventas', { ts: Date.now(), dia: M.hoy(), userId: state.user, items: state.cart, total, bruto, neto, iva, sena, pago, clienteId: pago === 'fiado' || pe ? clienteId : null, pedidoId: pe ? pe.id : null });
   if (pe) DB.put('pedidos', { ...pe, estado: 'entregado', entregadoTs: Date.now(), entregadoPor: state.user, ventaId: v.id });
   state.pedidoEntrega = null;
+  state.conIva = false;
   state.cart = [];
   closeSheet();
   render();
