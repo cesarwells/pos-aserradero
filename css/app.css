@@ -282,3 +282,5 @@ details.card > summary::-webkit-details-marker { display: none; }
 .cobrolinea .q { flex: none; width: 40px; height: 40px; border-radius: 8px; border: 1.5px solid var(--line); background: #fff; font: 700 1.4rem/1 var(--cond); }
 .cobrolinea .c { flex: none; min-width: 26px; text-align: center; font: 700 1.25rem var(--cond); }
 .cobrolinea .t { flex: none; min-width: 64px; text-align: right; }
+.login .conectar { background: #fff7e6; color: var(--ink); border: 2px solid var(--saw); max-width: 420px; width: 100%; text-align: left; margin: 10px auto 18px; }
+.conectar { border: 2px solid var(--saw); background: #fff7e6; }

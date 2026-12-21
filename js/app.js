@@ -14,15 +14,49 @@ import { completarCatalogo } from './catalogo.js';
 const LS_USER = 'pos_aserradero_usuario';
 
 // ---------- Conexión por enlace (#c=...) ----------
+// Lee la configuración desde un enlace o texto pegado (sirve también si lo pegan a mano)
+function cfgDesdeTexto(txt) {
+  const m = String(txt || '').match(/[#&]c=([^&\s]+)/);
+  if (!m) return null;
+  try { const cfg = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1]))))); return cfg.url && cfg.key ? cfg : null; } catch { return null; }
+}
 (function readLink() {
-  const m = location.hash.match(/[#&]c=([^&]+)/);
-  if (!m) return;
-  try {
-    const cfg = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1])))));
-    if (cfg.url && cfg.key) { DB.setCloudConfig(cfg); setTimeout(() => toast('✔ Celular conectado a la nube'), 400); }
-  } catch (e) { console.error(e); }
+  if (!/[#&]c=/.test(location.hash)) return;
+  const cfg = cfgDesdeTexto(location.hash);
+  if (cfg) { DB.setCloudConfig(cfg); setTimeout(() => toast('✔ Celular conectado a la nube'), 400); }
   history.replaceState(null, '', location.pathname + location.search);
 })();
+// En iPhone, la app de la pantalla de inicio no ve lo que se abrió en Safari:
+// por eso se puede conectar pegando el enlace dentro de la app.
+function avisoConectar() {
+  if (DB.cloudConfig()) return '';
+  return `<div class="card conectar"><b>Este celular todavía no está conectado</b><p class="small" style="margin:4px 0 10px">Para ver los productos y las ventas, conéctalo con el enlace que te mandaron por WhatsApp.</p><button class="btn primary block" data-act="conectarPegar">Conectar este celular</button></div>`;
+}
+ACT.conectarPegar = () => {
+  openSheet('Conectar este celular', `
+    <ol style="padding-left:20px;line-height:1.5;margin-top:0">
+      <li>Abre WhatsApp y <b>mantén apretado</b> el enlace que te mandaron → <b>Copiar</b>.</li>
+      <li>Vuelve aquí y toca <b>Pegar enlace</b>.</li>
+    </ol>
+    <button class="btn primary block" data-act="conectarClip" style="min-height:60px">📋 Pegar enlace</button>
+    <label class="mt">O pégalo aquí a mano</label>
+    <textarea id="cnTxt" rows="3" placeholder="https://cesarwells.github.io/pos-aserradero/#c=…" style="width:100%"></textarea>
+    <button class="btn block mt" data-act="conectarTxt">Conectar</button>`);
+};
+async function conectarCon(txt) {
+  const cfg = cfgDesdeTexto(txt);
+  if (!cfg) return toast('Ese no es el enlace de conexión. Pide que te lo manden de nuevo.');
+  try { await DB.testCloud(cfg); } catch { return toast('No se pudo conectar. Revisa que tengas internet.'); }
+  DB.setCloudConfig(cfg);
+  closeSheet(); toast('✔ Conectado. Bajando productos y ventas…');
+  setTimeout(() => location.reload(), 2500);
+}
+ACT.conectarClip = async () => {
+  try { const t = await navigator.clipboard.readText(); if (t) return conectarCon(t); } catch {}
+  toast('No pude leer lo copiado. Pégalo en el cuadro de abajo.');
+  document.getElementById('cnTxt')?.focus();
+};
+ACT.conectarTxt = () => conectarCon(val('cnTxt'));
 
 // Perfiles del aserradero (ids fijos para que sean los mismos en todos los
 // celulares). La clave la elige cada uno la primera vez que entra.
@@ -196,6 +230,7 @@ SCREENS.login = () => {
   return `<div class="login">
     ${logo()}
     <h1>${esc(cfg.negocio || 'Aserradero')}</h1>
+    ${avisoConectar()}
     <p style="opacity:.85;font-size:1.15rem">¿Quién eres?</p>
     <div class="users">${users.map(u => `<button data-act="pickUser" data-id="${u.id}">${avatar(u, true)}${esc(u.nombre)}</button>`).join('')}</div>
     ${DB.syncState.enabled ? `<p class="small" style="opacity:.75;margin-top:24px">${DB.syncState.error ? '⚠️ No se pudo conectar a la nube' : '☁️ Conectado a la nube'}</p>` : ''}
@@ -352,7 +387,7 @@ SCREENS.vender = () => {
   const total = state.cart.reduce((s, l) => s + l.total, 0);
   return {
     title: 'Vender',
-    html: banners() + franjaEspera() + (prods.length && state.venderTab !== 'top' ? `<div class="seg">${tabsV.map(([k, n]) => `<button class="${state.venderTab === k ? 'on' : ''}" data-act="vTab" data-v="${k}">${n}</button>`).join('')}</div>` : '') + body,
+    html: (prods.length ? '' : avisoConectar()) + banners() + franjaEspera() + (prods.length && state.venderTab !== 'top' ? `<div class="seg">${tabsV.map(([k, n]) => `<button class="${state.venderTab === k ? 'on' : ''}" data-act="vTab" data-v="${k}">${n}</button>`).join('')}</div>` : '') + body,
     after: nItems ? `<div class="cartbar"><button class="grow" style="color:#fff;text-align:left" data-act="verCarro"><div class="small" style="opacity:.8">🛒 ${nItems} ${nItems === 1 ? 'producto' : 'productos'} · ver</div><div class="t">${M.fmt$(total)}</div></button>${state.armandoPedido || state.pedidoEntrega ? '' : '<button class="btn" data-act="enEspera" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.35)">⏸ Espera</button>'}${state.armandoPedido ? '<button class="btn primary" data-act="comoPedido">📋 Guardar pedido</button>' : '<button class="btn ok" data-act="cobrar">Cobrar ›</button>'}</div>` : '',
     mount: () => {
       const q = document.getElementById('qBuscar');

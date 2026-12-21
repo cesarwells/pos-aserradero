@@ -346,7 +346,7 @@ function enlace() {
 }
 ACT.copiarEnlace = () => copy(enlace());
 ACT.enviarEnlace = () => {
-  const t = `Abre este enlace en tu celular para usar la app de ventas del aserradero:\n${enlace()}\n\nDespués toca ⋮ y "Agregar a pantalla principal".`;
+  const t = `Abre este enlace en tu celular para usar la app de ventas del aserradero:\n${enlace()}\n\nAndroid: después toca ⋮ y "Agregar a pantalla principal".\niPhone: en Safari toca Compartir → "Agregar a inicio". Abre la app desde el ícono, toca "Conectar este celular" y pega este mismo enlace.`;
   window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
 };
 
