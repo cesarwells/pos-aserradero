@@ -39,7 +39,7 @@ const fechaCL = f => f ? f.split('-').reverse().join('-') : '';
 
 // ---------- Carpeta ----------
 SCREENS.cubicacion = () => {
-  if (!can('admin')) return sinPermiso;
+  if (!can('cubicacion')) return sinPermiso;
   const q = (state.cubBuscar || '').toLowerCase();
   const all = DB.all('cubicaciones').filter(c => !q || c.nombre.toLowerCase().includes(q)).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.ts - a.ts);
   const porCli = {};
@@ -89,7 +89,7 @@ ACT.cubNueva = () => {
 
 // ---------- Contar ----------
 SCREENS.cubica = ({ id }) => {
-  if (!can('admin')) return sinPermiso;
+  if (!can('cubicacion')) return sinPermiso;
   const c = DB.get('cubicaciones', id);
   if (!c) return { title: 'Cubicación', html: '<div class="card">No encontrada.</div>' };
   const t = totales(c);
@@ -191,7 +191,7 @@ ACT.cubBorrar = d => confirmSheet('¿Borrar esta cubicación?', 'No se puede des
 
 // ---------- Tablas de medidas ----------
 SCREENS.cubTablas = () => {
-  if (!can('admin')) return sinPermiso;
+  if (!can('cubicacion')) return sinPermiso;
   const T = tablas();
   const L = state.cubTablaL && T[state.cubTablaL] ? state.cubTablaL : '3,20';
   const t = T[L];

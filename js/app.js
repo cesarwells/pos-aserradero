@@ -342,7 +342,7 @@ SCREENS.vender = () => {
     body = `<div class="card center" style="padding:28px">
       <div style="font-size:3rem">🪵</div>
       <h2>Todavía no hay productos</h2>
-      ${can('admin') ? `<p class="muted">Agrega tus maderas y otros productos. Puedes crear muchas medidas de una vez.</p>
+      ${can('productos') ? `<p class="muted">Agrega tus maderas y otros productos. Puedes crear muchas medidas de una vez.</p>
         <div class="btns" style="max-width:420px;margin:0 auto;flex-direction:column"><button class="btn primary" data-act="cargarCatalogo">🪵 Cargar productos del aserradero</button><button class="btn" data-act="go" data-to="productos">Agregar a mano</button></div>
         <p class="small muted mt">¿Solo quieres probar? <a href="#" data-act="cargarEjemplo">Cargar productos de ejemplo</a> (se pueden borrar después)</p>`
     : '<p class="muted">Todavía no se cargan los productos.</p>'}
@@ -353,12 +353,12 @@ SCREENS.vender = () => {
     if (t === 'top') {
       // Pantalla principal: SOLO los productos marcados como más vendidos (⭐)
       list = prods.filter(p => p.destacado).sort((a, b) => (a.orden || 0) - (b.orden || 0));
-      if (!list.length) body = `<div class="card muted">Aquí van los productos que más se venden.${can('admin') ? ' Márcalos con ⭐ en Más → Productos.' : ''}</div>`;
+      if (!list.length) body = `<div class="card muted">Aquí van los productos que más se venden.${can('productos') ? ' Márcalos con ⭐ en Más → Productos.' : ''}</div>`;
       else body = `<div class="grid">${list.map(p => tile(p, true)).join('')}</div>`;
       body += `<div class="btns mt"><button class="btn" data-act="vTab" data-v="${M.LARGOS[0]}" style="min-height:70px;font-size:1.15rem">📏 Otras medidas</button><button class="btn" data-act="vTab" data-v="otros" style="min-height:70px;font-size:1.15rem">🪣 Aserrín y otros</button></div>
         <button class="btn block mt" data-act="especial" style="min-height:60px;font-size:1.1rem">✏️ Pedido especial (otra medida)</button>
         <button class="btn ghost block mt" data-act="vTab" data-v="buscar">🔍 Buscar una medida</button>
-        ${can('admin') ? '<button class="btn ghost block sm" data-act="ordenarPrincipal">✏️ Agregar u ordenar productos de esta pantalla</button>' : ''}`;
+        ${can('productos') ? '<button class="btn ghost block sm" data-act="ordenarPrincipal">✏️ Agregar u ordenar productos de esta pantalla</button>' : ''}`;
     } else if (t === 'otros') {
       list = prods.filter(p => p.kind !== 'madera').sort(M.ordenProductos);
       body = list.length ? `<div class="grid">${list.map(p => tile(p)).join('')}</div>` : '<div class="card muted">No hay otros productos.</div>';
@@ -436,7 +436,7 @@ ACT.pick = d => {
     <div class="quick">${[5, 10, 20, 50, 100].map(n => `<button data-act="qSet" data-n="${n}">${n}</button>`).join('')}</div>
     <label>${libre ? 'Precio <small>(escribe a cuánto se vende)</small>' : 'Precio de cada una <small>(cámbialo si se lo dejaste a otro valor)</small>'}</label>
     ${moneyInput('qPrecio', p.precio || '')}
-    ${can('admin') && p.precio ? `<button class="btn ghost sm" data-act="qPrecioFijo" style="margin-top:-4px">💾 Dejar este precio para siempre</button>` : ''}
+    ${can('productos') && p.precio ? `<button class="btn ghost sm" data-act="qPrecioFijo" style="margin-top:-4px">💾 Dejar este precio para siempre</button>` : ''}
     ${(p.precios || []).length ? `<div class="quick">${p.precios.map(v => `<button data-act="qPrecioSet" data-v="${v}">${M.fmt$(v)}</button>`).join('')}</div>` : ''}
     ${p.despacho ? `<label class="row" style="font-weight:600"><input type="checkbox" id="qDesp" style="width:28px;height:28px"> Con despacho</label><div id="qDespBox" class="hidden">${moneyInput('qDespMonto', p.costoDespacho || '', 'Costo del despacho')}</div>` : ''}
     <div class="total-line"><span>Total</span><b id="qTotal">${M.fmt$(p.precio || 0)}</b></div>

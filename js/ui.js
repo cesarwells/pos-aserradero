@@ -28,17 +28,30 @@ export const val = id => { const el = document.getElementById(id); return el ? e
 export const num = id => { const v = val(id).replace(/\./g, '').replace(',', '.').replace(/[^0-9.\-]/g, ''); return v === '' ? NaN : Number(v); };
 
 export function me() { return state.user ? DB.get('usuarios', state.user) : null; }
+// Permisos que se pueden dar o quitar a cada persona (Más → Usuarios).
+// Los administradores siempre tienen todo.
+export const PERMISOS = {
+  editarVentas: 'Cambiar, devolver o borrar ventas de hoy',
+  reportes: 'Ver reportes',
+  pagos: 'Confirmar pagos de fiado',
+  gastos: 'Anotar gastos y compras de madera',
+  productos: 'Agregar productos y cambiar precios',
+  historial: 'Ver ventas borradas, cambios y ventas de otros días',
+  cubicacion: 'Cubicación',
+};
+export function permisoBase(u, what) {
+  const r = u.rol;
+  if (r === 'admin') return true;
+  if (r === 'encargado') return ['editarVentas', 'reportes', 'pagos', 'gastos'].includes(what);
+  return what === 'editarVentas' || (what === 'gastos' && !!u.puedeGastos);
+}
 export function can(what) {
   const u = me();
   if (!u) return false;
-  const r = u.rol;
-  switch (what) {
-    case 'reportes': return r === 'admin' || r === 'encargado';
-    case 'pagos': return r === 'admin' || r === 'encargado';
-    case 'gastos': return r === 'admin' || r === 'encargado' || !!u.puedeGastos;
-    case 'admin': return r === 'admin';
-    default: return false;
-  }
+  if (u.rol === 'admin') return true;
+  if (what === 'admin') return false;
+  if (u.permisos && what in u.permisos) return !!u.permisos[what];
+  return permisoBase(u, what);
 }
 
 let toastTimer;

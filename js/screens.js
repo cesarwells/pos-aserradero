@@ -264,14 +264,14 @@ ACT.copiarInforme = () => copy(state._informe || '');
 // lo siguen viendo (tachado, con quién y cuándo) junto al historial de cambios.
 SCREENS.ventas = () => {
   const dia = state.params.dia || M.hoy();
-  const admin = can('admin');
+  const admin = can('historial');
   const vs = DB.all('ventas').filter(v => v.dia === dia && (admin || !v.anulada)).sort((a, b) => b.ts - a.ts);
   const activas = vs.filter(v => !v.anulada);
   const total = activas.reduce((s, v) => s + v.total, 0);
   const html = `
-    ${can('reportes') ? `<div class="row mb"><input type="date" id="vDia" value="${dia}" max="${M.hoy()}"></div>` : ''}
+    ${can('historial') || can('reportes') ? `<div class="row mb"><input type="date" id="vDia" value="${dia}" max="${M.hoy()}"></div>` : ''}
     <div class="kpis"><div class="kpi"><div class="l">${dia === M.hoy() ? 'Hoy' : M.fechaLarga(dia)}</div><div class="v">${M.fmt$(total)}</div><div class="small muted">${M.nVentas(activas)} ${M.nVentas(activas) === 1 ? "venta" : "ventas"}</div></div></div>
-    <p class="muted small" style="margin:0 0 8px">Toca una venta para cambiar el pago, los precios, hacer una devolución o borrarla.</p>
+    ${can('editarVentas') || can('historial') ? '<p class="muted small" style="margin:0 0 8px">Toca una venta para cambiar el pago, los precios, hacer una devolución o borrarla.</p>' : ''}
     <div class="card"><ul class="list">${vs.length ? vs.map(v => {
       const c = v.clienteId ? DB.get('clientes', v.clienteId) : null;
       const pills = (v.anulada ? `<span class="pill bad">borrada por ${esc(usuarioNombre(v.anuladaPor))}</span>` : '') + (M.esDev(v) ? '<span class="pill warn">devolución</span>' : '') + (admin && (v.cambios || []).length ? '<span class="pill">con cambios</span>' : '');
@@ -283,7 +283,7 @@ SCREENS.ventas = () => {
   };
 };
 
-const puedeEditar = v => !v.anulada && (can('admin') || v.dia === M.hoy());
+const puedeEditar = v => !v.anulada && (can('historial') || (can('editarVentas') && v.dia === M.hoy()));
 function registrarCambio(v, que, extra = {}) {
   const nv = DB.put('ventas', { ...v, ...extra, cambios: [...(v.cambios || []), { ts: Date.now(), userId: state.user, que }] });
   AVISOS.ventaCambio(nv, que);
@@ -308,7 +308,7 @@ ACT.verVenta = d => {
   const orig = dev ? DB.get('ventas', v.devolucionDe) : null;
   const hayDevolver = !dev && v.items.some((it, i) => it.cantidad - (ya[i] || 0) > 0);
   const ed = puedeEditar(v);
-  const hist = can('admin') ? [...(v.cambios || []), ...(v.anulada ? [{ ts: v.anuladaTs, userId: v.anuladaPor, que: 'Borró la venta' }] : [])] : [];
+  const hist = can('historial') ? [...(v.cambios || []), ...(v.anulada ? [{ ts: v.anuladaTs, userId: v.anuladaPor, que: 'Borró la venta' }] : [])] : [];
   openSheet((dev ? 'Devolución de las ' : 'Venta de las ') + M.hora(v.ts), `
     <p class="muted" style="margin-top:0">${new Date(v.ts).toLocaleDateString('es-CL')} · ${dev ? 'la hizo' : 'vendió'} ${esc(usuarioNombre(v.userId))}${orig ? ` · de la venta de las ${M.hora(orig.ts)}${orig.dia !== v.dia ? ' del ' + new Date(orig.ts).toLocaleDateString('es-CL') : ''}` : ''}</p>
     <ul class="list">${v.items.map((it, i) => `<li><div class="grow"><b>${esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) }))}</b>${it.kind === 'madera' ? ` <span class="pill">${it.largo} m</span>` : ''}<div class="muted small">${M.fmt$(it.precio)} c/u${it.despacho ? ' + despacho ' + M.fmt$(it.despacho) : ''}${ya[i] ? ` · <b class="warn">devolvió ${M.fmtN(ya[i])}</b>` : ''}</div></div><b>${M.fmt$(it.total)}</b></li>`).join('')}</ul>
@@ -436,8 +436,8 @@ SCREENS.mas = () => {
     ['reportes', '📊', 'Reportes', 'Semana, mes, pulgadas', can('reportes')],
     ['gastos', '🧮', 'Gastos', 'Luz, sueldos, otros', can('gastos')],
     ['compras', '🌲', 'Compras de madera', 'Trozos y proveedores', can('gastos')],
-    ['cubicacion', '📏', 'Cubicación', 'Contar trozos y m³', can('admin')],
-    ['productos', '🪵', 'Productos y precios', 'Agregar y editar', can('admin')],
+    ['cubicacion', '📏', 'Cubicación', 'Contar trozos y m³', can('cubicacion')],
+    ['productos', '🪵', 'Productos y precios', 'Agregar y editar', can('productos')],
     ['usuarios', '👥', 'Usuarios', 'Vendedores y claves', can('admin')],
     ['config', '⚙️', 'Configuración', 'Informe, nube, respaldo', can('admin')],
   ].filter(x => x[4]);

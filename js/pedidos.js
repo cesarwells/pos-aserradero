@@ -210,7 +210,7 @@ ACT.especial = d => {
     <label>Tipo</label>${chips('esT', Object.entries(M.TIPOS), 'tabla')}
     <div class="row"><div style="width:120px"><label>Cantidad</label><input id="esQ" inputmode="numeric" value="1"></div><div class="grow"><label>Precio c/u <small id="esInfo"></small></label>${moneyInput('esP', '')}</div></div>
     <div class="total-line"><span>Total</span><b id="esTot">$0</b></div>
-    ${can('admin') ? `<label>¿Guardar esta medida en la lista de productos?</label>${chips('esS', [['no', 'No, solo esta vez'], ['si', 'Sí, guardarla']], 'no')}` : ''}
+    ${can('productos') ? `<label>¿Guardar esta medida en la lista de productos?</label>${chips('esS', [['no', 'No, solo esta vez'], ['si', 'Sí, guardarla']], 'no')}` : ''}
     <button class="btn primary block mt" id="esOk">Agregar a la venta</button>`, {
     focus: 'esG',
     mount: el => {
