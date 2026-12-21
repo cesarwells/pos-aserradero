@@ -233,7 +233,7 @@ SCREENS.vender = () => {
       <div style="font-size:3rem">🪵</div>
       <h2>Todavía no hay productos</h2>
       ${can('admin') ? `<p class="muted">Agrega tus maderas y otros productos. Puedes crear muchas medidas de una vez.</p>
-        <div class="btns" style="max-width:420px;margin:0 auto"><button class="btn primary" data-act="go" data-to="productos">Agregar productos</button></div>
+        <div class="btns" style="max-width:420px;margin:0 auto;flex-direction:column"><button class="btn primary" data-act="cargarCatalogo">🪵 Cargar productos del aserradero</button><button class="btn" data-act="go" data-to="productos">Agregar a mano</button></div>
         <p class="small muted mt">¿Solo quieres probar? <a href="#" data-act="cargarEjemplo">Cargar productos de ejemplo</a> (se pueden borrar después)</p>`
     : '<p class="muted">Pídele al administrador que agregue los productos.</p>'}
     </div>`;

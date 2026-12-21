@@ -3,6 +3,7 @@
 import * as DB from './db.js';
 import * as M from './model.js';
 import { productSVG, ICONOS_OTROS, otroSVG } from './icons.js';
+import { cargarCatalogo } from './catalogo.js';
 import { state, SCREENS, ACT, esc, val, num, me, can, toast, done, openSheet, closeSheet, go, render, moneyInput, avatar, confirmSheet, COLORES, download, copy } from './ui.js';
 
 const sinPermiso = { title: 'Sin permiso', html: '<div class="card">No tienes permiso para ver esto.</div>' };
@@ -19,6 +20,7 @@ SCREENS.productos = () => {
       <button class="btn primary" data-act="generador">＋ Agregar maderas</button>
       <button class="btn" data-act="editarOtro">＋ Otro producto</button>
     </div>
+    <button class="btn ghost block sm mb" data-act="cargarCatalogo">🪵 Cargar productos del aserradero (solo agrega los que falten)</button>
     ${ejemplos ? `<div class="banner warn"><span>🧪</span><div class="grow">Hay ${ejemplos} productos de ejemplo.</div><button class="btn sm danger" data-act="borrarEjemplos">Borrar ejemplos</button></div>` : ''}
     <div class="seg">${[['todos', 'Todos'], ...M.LARGOS.map(l => [l, l + ' m']), ['otros', 'Otros']].map(([k, n]) => `<button class="${f === k ? 'on' : ''}" data-act="prodFiltro" data-v="${k}">${n}</button>`).join('')}</div>
     <p class="muted small" style="margin:0 4px 8px">⭐ = aparece en "Más vendidos" siempre. Toca un producto para cambiar precio o datos.</p>
@@ -178,6 +180,8 @@ ACT.precioMasivo = () => {
     }),
   });
 };
+
+ACT.cargarCatalogo = () => { const n = cargarCatalogo(); render(); toast(n ? `Se cargaron ${n} productos` : 'Ya estaban todos cargados'); };
 
 // Productos de ejemplo (solo para probar)
 ACT.cargarEjemplo = (d, el, ev) => {
