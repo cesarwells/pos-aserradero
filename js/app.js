@@ -218,7 +218,7 @@ ACT.pin = d => {
       setTimeout(() => { pinBuf = ''; render(); toast('No coinciden. Inténtalo de nuevo'); }, 200);
       return;
     }
-    if (u && u.pin === pinBuf) { setTimeout(() => login(u.id), 120); }
+    if (u && (u.pin === pinBuf || (u.pin2 && u.pin2 === pinBuf))) { setTimeout(() => login(u.id), 120); }
     else setTimeout(() => { pinBuf = ''; render(); const el = $('#dots'); if (el) el.classList.add('shake'); if (navigator.vibrate) navigator.vibrate([80, 40, 80]); }, 200);
   }
 };

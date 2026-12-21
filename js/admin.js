@@ -235,6 +235,7 @@ ACT.editarUsuario = d => {
   openSheet(u.id ? 'Editar persona' : 'Agregar persona', `
     <label>Nombre</label><input id="euN" value="${esc(u.nombre)}" autocomplete="off">
     <label>Clave de 4 números <small>(vacía = la persona la inventa al entrar)</small></label><input id="euP" inputmode="numeric" maxlength="4" value="${esc(u.pin)}" autocomplete="off">
+    <label>Segunda clave <small>(opcional, también sirve para entrar)</small></label><input id="euP2" inputmode="numeric" maxlength="4" value="${esc(u.pin2 || '')}" autocomplete="off">
     <label>Qué puede hacer</label><div class="chips" id="euR">${Object.entries(M.ROLES).map(([k, n]) => `<button class="${u.rol === k ? 'on' : ''}" data-act="chip" data-v="${k}">${n}</button>`).join('')}</div>
     <label class="row" style="font-weight:600"><input type="checkbox" id="euG" ${u.puedeGastos ? 'checked' : ''} style="width:26px;height:26px"> Vendedor que también puede anotar gastos y compras</label>
     <label>Color</label><div class="chips" id="euC">${COLORES.map(c => `<button class="${u.color === c ? 'on' : ''}" data-act="chip" data-v="${c}" style="width:44px;height:44px;background:${c}"></button>`).join('')}</div>
@@ -247,9 +248,11 @@ ACT.editarUsuario = d => {
       const nn = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
       if (DB.all('usuarios').some(o => o.id !== u.id && o.activo !== false && nn(o.nombre) === nn(nombre))) return toast('Ya hay un usuario con ese nombre');
       if (pin && !/^\d{4}$/.test(pin)) return toast('La clave debe tener 4 números (o déjala vacía para que la elija la persona)');
+      const pin2 = val('euP2');
+      if (pin2 && !/^\d{4}$/.test(pin2)) return toast('La segunda clave también debe tener 4 números');
       const rol = el.querySelector('#euR .on').dataset.v;
       if (u.id === state.user && rol !== 'admin') return toast('No puedes quitarte el rol de administrador a ti mismo');
-      DB.put('usuarios', { ...u, nombre, pin, rol, puedeGastos: el.querySelector('#euG').checked, color: el.querySelector('#euC .on')?.dataset.v || u.color, activo: !(el.querySelector('#euA')?.checked) });
+      DB.put('usuarios', { ...u, nombre, pin, pin2, rol, puedeGastos: el.querySelector('#euG').checked, color: el.querySelector('#euC .on')?.dataset.v || u.color, activo: !(el.querySelector('#euA')?.checked) });
       closeSheet(); render(); toast('Guardado');
     }),
   });
