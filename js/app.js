@@ -478,7 +478,7 @@ function cobrar() {
   const sena = pe ? senaDe(pe) : 0;
   const resto = Math.max(0, total - sena);
   openSheet(pe && !resto ? 'Entregar pedido' : '¿Cómo pagó?', `
-    <div class="card" style="padding:12px 14px">${state.cart.map(l => `<div class="row small"><span class="grow">${esc(M.nombreLinea(l))}${l.kind === 'madera' ? ` · ${l.largo} m` : ''}</span><b>${M.fmt$(l.total)}</b></div>`).join('')}
+    <div class="card" style="padding:10px 12px">${state.cart.map((l, i) => `<div class="cobrolinea"><button class="grow nm" data-act="editarLinea" data-i="${i}"><b>${esc(M.nombreProducto(l))}</b>${l.kind === 'madera' ? ` · ${l.largo} m` : ''}<small>${M.fmt$(l.precio)} c/u · toca para cambiar</small></button><button class="q" data-act="lineaMas" data-i="${i}" data-d="-1">−</button><b class="c">${M.fmtN(l.cantidad)}</b><button class="q" data-act="lineaMas" data-i="${i}" data-d="1">+</button><b class="t">${M.fmt$(l.total)}</b></div>`).join('')}
     ${iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>+${M.fmt$(iva)}</b></div>` : ''}
     ${desc ? `<div class="row small ok"><span class="grow">Descuento</span><b>−${M.fmt$(desc)}</b></div>` : ''}
     ${sena ? `<div class="row small ok"><span class="grow">Seña ya pagada</span><b>−${M.fmt$(sena)}</b></div>` : ''}
@@ -494,6 +494,40 @@ function cobrar() {
     ${pe ? '' : '<button class="btn block mt" data-act="comoPedido" style="min-height:60px">📋 Es un pedido (se entrega otro día)</button>'}`);
 }
 ACT.comoPedido = () => pedidoDesdeCarro();
+function setLinea(i, cant, precio) {
+  const l = state.cart[i]; if (!l) return;
+  const pu = l.cantidad ? (l.pulgadas || 0) / l.cantidad : 0;
+  state.cart[i] = { ...l, cantidad: cant, precio, pulgadas: pu * cant, total: Math.round(cant * precio + (l.despacho || 0)) };
+}
+ACT.lineaMas = d => {
+  const i = Number(d.i), l = state.cart[i]; const n = l.cantidad + Number(d.d);
+  if (n <= 0) return confirmSheet('¿Quitar este producto?', esc(M.nombreLinea(l)), 'Quitar', () => { state.cart.splice(i, 1); render(); if (state.cart.length) cobrar(); }, true);
+  setLinea(i, n, l.precio); render(); cobrar();
+};
+ACT.editarLinea = d => {
+  const i = Number(d.i), l = state.cart[i];
+  openSheet(esc(M.nombreProducto(l)) + (l.kind === 'madera' ? ' · ' + l.largo + ' m' : ''), `
+    <label class="center" style="font-size:1.1rem">Cantidad</label>
+    <div class="qty"><button data-act="elMas" data-d="-1">−</button><input id="elQ" type="text" inputmode="decimal" value="${M.fmtN(l.cantidad)}"><button data-act="elMas" data-d="1">+</button></div>
+    <label>Precio de cada una</label>${moneyInput('elP', l.precio)}
+    <div class="total-line"><span>Total</span><b id="elT">${M.fmt$(l.total)}</b></div>
+    <div class="btns"><button class="btn danger" data-act="elQuitar" data-i="${i}">Quitar</button><button class="btn primary" id="elOk" style="flex:1.5">Listo</button></div>`, {
+    focus: null,
+    mount: el => {
+      const upd = () => { el.querySelector('#elT').textContent = M.fmt$((num('elQ') || 0) * (num('elP') || 0) + (l.despacho || 0)); };
+      state._elUpd = upd;
+      el.addEventListener('input', upd);
+      el.querySelector('#elOk').addEventListener('click', () => {
+        const q = num('elQ'), p = num('elP');
+        if (!(q > 0)) return toast('Escribe la cantidad');
+        if (isNaN(p) || p < 0) return toast('Escribe el precio');
+        setLinea(i, q, p); render(); cobrar();
+      });
+    },
+  });
+};
+ACT.elMas = d => { const i = document.getElementById('elQ'); const n = Math.max(1, (num('elQ') || 0) + Number(d.d)); i.value = M.fmtN(n); state._elUpd(); };
+ACT.elQuitar = d => { state.cart.splice(Number(d.i), 1); render(); state.cart.length ? cobrar() : closeSheet(); };
 ACT.seguirAgregando = () => { closeSheet(); render(); toast('Elige otro producto'); };
 ACT.toggleIva = () => { state.conIva = !state.conIva; cobrar(); };
 ACT.descuento = () => {
