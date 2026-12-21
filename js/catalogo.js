@@ -15,6 +15,13 @@ for (let a = 3; a <= 12; a++) CATALOGO.push({ tipo: 'palo', grosor: 2, ancho: a,
 // Palos de 3× a 10×, hasta 10 de ancho (desde la medida cuadrada: 4×3 es lo mismo que 3×4)
 for (let g = 3; g <= 10; g++) for (let a = g; a <= 10; a++) CATALOGO.push({ tipo: 'palo', grosor: g, ancho: a, largo: L320, calidad: '' });
 
+// 4,10 y 5,10: mismas medidas (tablas y palos), poco comunes, sin destacar
+for (const L of ['4,10', '5,10']) {
+  for (let a = 2; a <= 15; a++) CATALOGO.push({ tipo: 'tabla', grosor: 1, ancho: a, largo: L, calidad: '' });
+  for (let a = 3; a <= 12; a++) CATALOGO.push({ tipo: 'palo', grosor: 2, ancho: a, largo: L, calidad: '' });
+  for (let g = 3; g <= 10; g++) for (let a = g; a <= 10; a++) CATALOGO.push({ tipo: 'palo', grosor: g, ancho: a, largo: L, calidad: '' });
+}
+
 // Los más vendidos (pantalla principal)
 const DESTACADOS = ['tabla|1|4|3,20|', 'tapa|1|4|3,20|primera', 'tapa|1|4|3,20|segunda', 'palo|2|3|3,20|', 'palo|2|4|3,20|'];
 const key = p => [p.tipo, p.grosor, p.ancho, p.largo, p.calidad || ''].join('|');
