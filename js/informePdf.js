@@ -75,6 +75,10 @@ export async function pdfCierre(dia) {
   const ivaDia = d.ventas.reduce((t, v) => t + (v.iva || 0), 0);
   if (ivaDia) res.push(['IVA cobrado (incluido)', M.fmt$(ivaDia)]);
   res.push(['Cantidad de ventas', String(M.nVentas(d.ventas))]);
+  const gastosDia = DB.all('gastos').filter(g => g.fecha === dia).reduce((t, g) => t + (Number(g.monto) || 0), 0);
+  const comprasDia = DB.all('compras').filter(c => c.fecha === dia).reduce((t, c) => t + (Number(c.monto) || 0), 0);
+  if (gastosDia) res.push(['Gastos anotados hoy', M.fmt$(gastosDia)]);
+  if (comprasDia) res.push(['Compras de madera hoy', M.fmt$(comprasDia)]);
   tabla({ body: res, columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } }, didParseCell: c => { if (c.row.index === 0) { c.cell.styles.fontStyle = 'bold'; c.cell.styles.fontSize = 11; } } });
 
   // Caja
@@ -83,10 +87,25 @@ export async function pdfCierre(dia) {
   if (d.abonoEf) cj.push(['+ Pagos de fiado en efectivo', M.fmt$(d.abonoEf)]);
   if (d.senaEf) cj.push(['+ Abonos de pedidos en efectivo', M.fmt$(d.senaEf)]);
   if (d.totalSalidas) cj.push(['- Salidas de plata', M.fmt$(d.totalSalidas)]);
+  if (d.ajuste) cj.push([(d.ajuste > 0 ? '+ Sobró' : '- Faltó') + ' en cierres anteriores', M.fmt$(Math.abs(d.ajuste))]);
   cj.push(['= Debería haber', M.fmt$(d.esperado)]);
   if (caja && caja.auto) cj.push(['Contado', 'No se contó (cierre automático)']);
   else if (d.contado != null) { cj.push(['Contado', M.fmt$(d.contado)]); cj.push(['Diferencia', d.diferencia === 0 ? 'Cuadra' : (d.diferencia > 0 ? 'Sobran ' : 'Faltan ') + M.fmt$(Math.abs(d.diferencia))]); }
   tabla({ body: cj, columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } }, didParseCell: c => { const t = c.row.raw[0]; if (t === 'Diferencia' && d.diferencia) c.cell.styles.textColor = d.diferencia < 0 ? [179, 38, 30] : [47, 107, 58]; if (t === '= Debería haber') c.cell.styles.fontStyle = 'bold'; } });
+
+  // Cierres del día (cuando se cerró y abrió más de una vez, o alguien se llevó plata)
+  if (d.cierres.length > 1 || d.cierres.some(x => x.seLleva)) {
+    titulo('Cierres de caja del día');
+    tabla({
+      head: [['#', 'Hora', 'Quién', 'Contó', 'Se llevó', 'Quedó', 'Resultado']],
+      body: d.cierres.map((x, i) => [String(i + 1), hh(x.ts), x.auto ? 'Automático' : nombreU(x.por), x.auto ? '-' : M.fmt$(x.contado), x.seLleva ? M.fmt$(x.seLleva) : '-', M.fmt$(x.queda ?? x.contado), x.auto ? 'No se contó' : x.diferencia ? (x.diferencia > 0 ? 'Sobraron ' : 'Faltaron ') + M.fmt$(Math.abs(x.diferencia)) : 'Cuadró']),
+      columnStyles: { 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
+    });
+    if (d.cierres.length > 1 && caja && caja.cerrada) {
+      doc.setFontSize(9.5); doc.setTextColor(60);
+      doc.text(d.diferenciaDia === 0 ? 'En el día cuadra perfecto.' : `En el día ${d.diferenciaDia > 0 ? 'sobran' : 'faltan'} ${M.fmt$(Math.abs(d.diferenciaDia))}.`, 14, y - 3); y += 5;
+    }
+  }
 
   // Lo vendido por largo (piezas y pulgadas)
   const g = M.agrupar(d.ventas);
@@ -152,6 +171,50 @@ export async function pdfCierre(dia) {
     titulo('Otros movimientos de plata, en orden');
     tabla({ head: [['Hora', 'Qué', 'Quién', 'Monto']], body: movs, columnStyles: { 0: { cellWidth: 17 }, 2: { cellWidth: 24 }, 3: { cellWidth: 26, halign: 'right', fontStyle: 'bold' } } });
   }
+
+  // ---- PARTE 3 · Todo lo que pasó en el día ----
+  // Bitácora completa: caja (aperturas y cierres), ventas, fiados, pagos, pedidos, retiros,
+  // salidas, gastos, compras, cambios y ventas borradas, todo en orden por hora.
+  const enDia = ts => ts && M.hoy(new Date(ts)) === dia;
+  const ev = [];
+  const add = (ts, que, quien, monto = '') => ev.push([ts, que, quien, monto]);
+  if (caja) {
+    add(caja.ts, `Abrió la caja con ${M.fmt$(caja.sencillo || 0)}`, nombreU(caja.abiertaPor));
+    for (const x of d.cierres) {
+      add(x.ts, x.auto ? 'La caja se cerró sola (22:00)' : `Cerró la caja: contó ${M.fmt$(x.contado)}${x.seLleva ? `, se llevó ${M.fmt$(x.seLleva)}` : ''}${x.diferencia ? `, ${x.diferencia > 0 ? 'sobraron' : 'faltaron'} ${M.fmt$(Math.abs(x.diferencia))}` : ', cuadró'}`, x.auto ? '-' : nombreU(x.por));
+      if (x.reabre) add(x.reabre.ts, `Abrió la caja de nuevo con ${M.fmt$(x.queda ?? x.contado)}`, nombreU(x.reabre.por));
+    }
+    if (caja.cerrada && !d.cierres.length) add(caja.tsCierre, `Cerró la caja: contó ${M.fmt$(caja.conteo || 0)}`, nombreU(caja.cerradaPor));
+  }
+  for (const v of todas) {
+    const c = v.clienteId ? DB.get('clientes', v.clienteId) : null;
+    const fi = M.montoPago(v, 'fiado');
+    add(v.ts, `${M.esDev(v) ? 'Devolución' : 'Venta'} (${M.pagoTexto(v, false)})${fi && c ? `: fiado a ${c.nombre}${c.telefono ? ' ' + c.telefono : ''}` : c ? ': ' + c.nombre : ''}`, nombreU(v.userId), M.fmt$(v.total));
+    for (const x of v.cambios || []) if (enDia(x.ts)) add(x.ts, `Cambió una venta de las ${hh(v.ts)}: ${x.que.replace(/→/g, '->')}`, nombreU(x.userId));
+    if (v.anulada && enDia(v.anuladaTs)) add(v.anuladaTs, `Borró la venta de las ${hh(v.ts)}`, nombreU(v.anuladaPor), M.fmt$(v.total));
+  }
+  // Cambios hechos hoy a ventas de otros días
+  for (const v of DB.all('ventas', true)) if (v.dia !== dia && !v._del) {
+    for (const x of v.cambios || []) if (enDia(x.ts)) add(x.ts, `Cambió una venta del ${fechaCL(v.ts)}: ${x.que.replace(/→/g, '->')}`, nombreU(x.userId));
+    if (v.anulada && enDia(v.anuladaTs)) add(v.anuladaTs, `Borró la venta del ${fechaCL(v.ts)}`, nombreU(v.anuladaPor), M.fmt$(v.total));
+  }
+  for (const a of DB.all('abonos').filter(a => a.dia === dia)) add(a.ts, `Pago de fiado de ${DB.get('clientes', a.clienteId)?.nombre || 'cliente'} (${M.PAGOS[a.medio]?.nombre || a.medio})${a.estado === 'pendiente' ? ', por confirmar' : a.estado === 'rechazado' ? ', rechazado' : ''}`, nombreU(a.userId), M.fmt$(a.monto));
+  for (const s of d.salidas) add(s.ts, `Sacó plata: ${M.MOTIVOS_SALIDA[s.motivo]?.nombre || s.motivo}${s.detalle ? ' (' + s.detalle + ')' : ''}`, nombreU(s.userId), '-' + M.fmt$(s.monto));
+  for (const p of DB.all('pedidos')) {
+    const cli = DB.get('clientes', p.clienteId)?.nombre || 'cliente';
+    if (enDia(p.ts)) add(p.ts, `Pedido nuevo de ${cli}: ${p.items.map(l => M.nombreLinea(l)).join(', ')}${p.entrega ? ' · entrega ' + p.entrega : ''}`, nombreU(p.userId), M.fmt$(p.items.reduce((t, l) => t + l.total, 0)));
+    for (const x of p.senas || []) if (x.dia === dia) add(x.ts, `Abono de pedido de ${cli} (${M.PAGOS[x.medio]?.nombre || x.medio})`, nombreU(x.userId), M.fmt$(x.monto));
+    for (const r of p.retiros || []) if (enDia(r.ts)) add(r.ts, `${cli} retiró madera del pedido: ${r.items.map(it => M.nombreLinea({ ...p.items[it.i], cantidad: it.cantidad })).join(', ')}`, nombreU(r.userId));
+  }
+  for (const g of DB.all('gastos').filter(g => g.fecha === dia)) add(g.ts || 0, `Gasto: ${g.categoria || ''}${g.detalle ? ' (' + g.detalle + ')' : ''}`, nombreU(g.userId), M.fmt$(g.monto));
+  for (const c of DB.all('compras').filter(c => c.fecha === dia)) add(c.ts || 0, `Compra de madera: ${c.proveedor || ''}${c.detalle ? ' (' + c.detalle + ')' : ''}${c.cantidad ? ' · ' + c.cantidad : ''}${c.pagado === false ? ' · falta pagar' : ''}`, nombreU(c.userId), M.fmt$(c.monto));
+  ev.sort((a, b) => a[0] - b[0]);
+  parte('PARTE 3 · Todo lo que pasó en el día', 'Caja, ventas, fiados, pagos, pedidos, retiros, salidas, gastos, compras y cambios, en orden');
+  tabla({
+    head: [['Hora', 'Qué pasó', 'Quién', 'Monto']],
+    body: ev.length ? ev.map(e => [e[0] ? hh(e[0]) : '-', e[1], e[2], e[3]]) : [['', 'No hubo movimientos', '', '']],
+    columnStyles: { 0: { cellWidth: 17 }, 2: { cellWidth: 24 }, 3: { cellWidth: 26, halign: 'right' } },
+  });
 
   // Pie de página
   const n = doc.internal.getNumberOfPages();

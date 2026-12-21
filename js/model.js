@@ -117,6 +117,14 @@ export function deudaTotal() {
 }
 
 // ---- Caja del día ----
+// Una línea por cierre: hora, quién, lo contado, lo que se llevó y si cuadró
+export function textoCierre(x, usuarios = {}) {
+  if (x.auto) return `${hora(x.ts)} · se cerró sola (no se contó)`;
+  let t = `${hora(x.ts)} · ${usuarios[x.por] || '¿?'} contó ${fmt$(x.contado)}`;
+  if (x.seLleva) t += `, se llevó ${fmt$(x.seLleva)}, quedó ${fmt$(x.queda)}`;
+  t += x.diferencia ? ` · ${x.diferencia > 0 ? 'sobraron' : 'faltaron'} ${fmt$(Math.abs(x.diferencia))}` : ' · cuadró';
+  return t;
+}
 export function datosDia(dia) {
   const ventas = DB.all('ventas').filter(v => v.dia === dia && !v.anulada).sort((a, b) => a.ts - b.ts);
   const abonos = DB.all('abonos').filter(a => a.dia === dia && a.estado !== 'rechazado');
@@ -134,9 +142,16 @@ export function datosDia(dia) {
   const senaEf = senas.filter(s => s.medio === 'efectivo').reduce((t, s) => t + s.monto, 0);
   const senaOtros = senas.filter(s => s.medio !== 'efectivo').reduce((t, s) => t + s.monto, 0);
   const sencillo = caja ? Number(caja.sencillo) || 0 : 0;
-  const esperado = sencillo + porPago.efectivo + abonoEf + senaEf - totalSalidas;
+  // La caja se puede cerrar y volver a abrir varias veces al día (turnos). Lo que sobró o
+  // faltó en un cierre anterior ya quedó contado, así que el turno siguiente parte de ahí.
+  const cierres = (caja && caja.cierres) || [];
+  const previos = caja && caja.cerrada ? cierres.slice(0, -1) : cierres;
+  const ajuste = previos.reduce((s, x) => s + (Number(x.diferencia) || 0), 0);
+  const esperado = sencillo + porPago.efectivo + abonoEf + senaEf - totalSalidas + ajuste;
   const contado = caja && caja.cerrada ? Number(caja.conteo) || 0 : null;
-  return { dia, ventas, abonos, salidas, caja, senas, senaEf, senaOtros, porPago, total, abonoEf, abonoOtros, totalSalidas, sencillo, esperado, contado, diferencia: contado == null ? null : contado - esperado };
+  const diferencia = contado == null ? null : contado - esperado;
+  const diferenciaDia = ajuste + (diferencia || 0);
+  return { dia, ventas, abonos, salidas, caja, senas, senaEf, senaOtros, porPago, total, abonoEf, abonoOtros, totalSalidas, sencillo, esperado, contado, diferencia, cierres, ajuste, diferenciaDia };
 }
 
 // Agrupa líneas de venta: por largo (madera) y otros
@@ -245,8 +260,15 @@ export function informeTexto(dia) {
   if (d.abonoEf) L.push(`+ Pagos de fiado en efectivo: ${fmt$(d.abonoEf)}`);
   if (d.senaEf) L.push(`+ Abonos de pedidos en efectivo: ${fmt$(d.senaEf)}`);
   if (d.totalSalidas) L.push(`− Salidas: ${fmt$(d.totalSalidas)}`);
+  if (d.ajuste) L.push(`${d.ajuste > 0 ? '+ Sobró' : '− Faltó'} en cierres anteriores: ${fmt$(Math.abs(d.ajuste))}`);
   L.push(`= Debería haber: ${fmt$(d.esperado)}`);
-  if (d.caja && d.caja.auto) L.push('_(La caja se cerró sola a las 22:00; no se contó la plata)_');
+  if (d.cierres.length > 1 || d.cierres.some(x => x.seLleva)) {
+    L.push('');
+    L.push('*Cierres de caja de hoy*');
+    d.cierres.forEach((x, i) => L.push(`${i + 1}. ${textoCierre(x, usuarios)}`));
+    if (d.caja && !d.caja.cerrada) L.push('_(La caja está abierta de nuevo)_');
+    else if (d.cierres.length > 1) L.push(d.diferenciaDia === 0 ? '✅ En el día cuadra perfecto' : `${d.diferenciaDia > 0 ? '⬆️ En el día sobran' : '⚠️ En el día faltan'} ${fmt$(Math.abs(d.diferenciaDia))}`);
+  } else if (d.caja && d.caja.auto) L.push('_(La caja se cerró sola a las 22:00; no se contó la plata)_');
   else if (d.contado != null) {
     L.push(`Se contó: ${fmt$(d.contado)}`);
     if (d.diferencia === 0) L.push('✅ Cuadra perfecto');

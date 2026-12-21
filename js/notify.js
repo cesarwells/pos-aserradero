@@ -32,7 +32,7 @@ export async function enviar() {
     while (cola.length) {
       const m = cola[0];
       // text/plain + no-cors: el script de Google lo acepta sin permisos extra
-      await fetch(c.correoUrl, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ clave: c.correoClave, asunto: m.asunto, texto: m.texto }) });
+      await fetch(c.correoUrl, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ clave: c.correoClave, asunto: m.asunto, texto: m.texto, ...(m.pdf ? { pdf: m.pdf, pdfNombre: m.pdfNombre } : {}) }) });
       cola.shift();
       guardar();
     }
@@ -51,7 +51,10 @@ const PARA = '${correos.replace(/'/g, '')}';
 function doPost(e) {
   const d = JSON.parse(e.postData.contents);
   if (d.clave !== CLAVE) return ContentService.createTextOutput('no');
-  MailApp.sendEmail({ to: PARA, subject: d.asunto, body: d.texto });
+  const op = { to: PARA, subject: d.asunto, body: d.texto };
+  // El informe de cierre llega con el PDF adjunto
+  if (d.pdf) op.attachments = [Utilities.newBlob(Utilities.base64Decode(d.pdf), 'application/pdf', d.pdfNombre || 'informe.pdf')];
+  MailApp.sendEmail(op);
   return ContentService.createTextOutput('ok:' + PARA);
 }
 
@@ -64,6 +67,21 @@ function doGet() {
 function probar() {
   MailApp.sendEmail({ to: PARA, subject: 'Prueba: avisos del aserradero', body: 'Si te llegó este correo, los avisos funcionan.' });
 }`;
+}
+
+// Al cerrar la caja: manda el informe (texto) con el PDF ordenado adjunto
+export async function correoCierre(dia) {
+  const c = cfg();
+  if (!c.correoUrl) return false;
+  const P = await import('./informePdf.js');
+  const blob = await P.pdfCierre(dia);
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  let bin = ''; for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
+  const negocio = c.negocio || 'Aserradero';
+  cola.push({ asunto: `[${negocio}] Cierre de caja ${M.fechaLarga(dia)}`, texto: M.informeTexto(dia).replace(/\*/g, '') + '\n\n(El informe ordenado va en el PDF adjunto.)', pdf: btoa(bin), pdfNombre: P.nombrePdf(dia), ts: Date.now() });
+  guardar();
+  enviar();
+  return true;
 }
 
 // Prueba de verdad: espera la respuesta del script y dice qué pasó.

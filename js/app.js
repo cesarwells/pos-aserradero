@@ -8,7 +8,7 @@ import './screens.js';
 import './admin.js';
 import './cubicacion.js';
 import { pedidoDesdeCarro, senaDe } from './pedidos.js';
-import { AVISOS } from './notify.js';
+import { AVISOS, correoCierre } from './notify.js';
 import { completarCatalogo } from './catalogo.js';
 
 const LS_USER = 'pos_aserradero_usuario';
@@ -108,7 +108,9 @@ function cierreAutomatico() {
     if (c.cerrada || !c.dia) continue;
     if (c.dia > hoy || (c.dia === hoy && hora < 22)) continue;
     const d = M.datosDia(c.dia);
-    DB.put('cajas', { ...c, cerrada: true, auto: true, conteo: d.esperado, cerradaPor: 'auto', tsCierre: Date.now() });
+    const ts = Date.now();
+    DB.put('cajas', { ...c, cerrada: true, auto: true, conteo: d.esperado, cerradaPor: 'auto', tsCierre: ts, correoCierre: true, cierres: [...(c.cierres || []), { ts, por: 'auto', auto: true, contado: d.esperado, queda: d.esperado, esperado: d.esperado, diferencia: 0 }] });
+    correoCierre(c.dia).catch(e => console.error(e));
   }
 }
 setInterval(cierreAutomatico, 60000);
@@ -310,7 +312,7 @@ function banners() {
   const caja = DB.get('cajas', dia);
   const cfg = DB.get('config', 'config') || {};
   if (!caja) h += `<div class="banner warn"><span style="font-size:1.6rem">🔓</span><div class="grow">La caja de hoy no está abierta</div><button class="btn sm primary" data-act="abrirCaja">Abrir caja</button></div>`;
-  else if (caja.cerrada) h += `<div class="banner info"><span style="font-size:1.6rem">🔒</span><div class="grow">El día ya se cerró. Si vendes algo más, vuelve a enviar el informe.</div></div>`;
+  else if (caja.cerrada) h += `<div class="banner info"><span style="font-size:1.6rem">🔒</span><div class="grow">La caja está cerrada. ¿Llegó alguien? Ábrela de nuevo.</div><button class="btn sm primary" data-act="reabrir">Abrir de nuevo</button></div>`;
   else if (cfg.horaCierre) {
     const [hh, mm] = cfg.horaCierre.split(':').map(Number);
     const n = new Date();

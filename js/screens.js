@@ -3,7 +3,7 @@ import * as DB from './db.js';
 import * as M from './model.js';
 import { state, SCREENS, ACT, esc, val, num, me, can, toast, done, openSheet, closeSheet, go, render, moneyInput, avatar, confirmSheet, copy } from './ui.js';
 import { clienteForm, elegirCliente, descuentoSheet } from './app.js';
-import { AVISOS } from './notify.js';
+import { AVISOS, correoCierre } from './notify.js';
 
 const usuarioNombre = id => DB.get('usuarios', id)?.nombre || (DB.all('usuarios', true).find(u => u.id === id)?.nombre) || '¿?';
 const telWa = t => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 9 && d[0] === '9') d = '56' + d; if (d.length === 8) d = '569' + d; return d; };
@@ -172,7 +172,7 @@ SCREENS.caja = () => {
   }
   const html = `
     <p class="muted" style="margin:0 4px 10px">${M.fechaLarga(dia)} · abrió ${esc(usuarioNombre(d.caja.abiertaPor))} a las ${M.hora(d.caja.ts)}</p>
-    ${d.caja.cerrada ? `<div class="banner ${d.diferencia === 0 ? 'ok' : 'warn'}"><span style="font-size:1.6rem">🔒</span><div class="grow">${d.caja.auto ? 'Nadie cerró la caja: se cerró sola a las 22:00 con lo que debería haber (no se contó la plata).' : `Día cerrado por ${esc(usuarioNombre(d.caja.cerradaPor))} a las ${M.hora(d.caja.tsCierre)}.`} ${d.caja.auto ? '' : d.diferencia === 0 ? 'Cuadró perfecto.' : (d.diferencia > 0 ? 'Sobraron ' : 'Faltaron ') + M.fmt$(Math.abs(d.diferencia))}</div></div>` : ''}
+    ${d.caja.cerrada ? `<div class="banner ${d.caja.auto || d.diferencia === 0 ? 'ok' : 'warn'}"><span style="font-size:1.6rem">🔒</span><div class="grow">${d.caja.auto ? 'Nadie cerró la caja: se cerró sola a las 22:00 con lo que debería haber (no se contó la plata).' : `Caja cerrada por ${esc(usuarioNombre(d.caja.cerradaPor))} a las ${M.hora(d.caja.tsCierre)} · ${d.diferencia === 0 ? 'Cuadró perfecto.' : (d.diferencia > 0 ? 'Sobraron ' : 'Faltaron ') + M.fmt$(Math.abs(d.diferencia)) + '.'} Quedaron <b>${M.fmt$(d.contado)}</b> en caja.`}<div class="small" style="margin-top:4px">¿Llegó alguien? Ábrela de nuevo y sigue vendiendo.</div></div><button class="btn sm primary" data-act="reabrir">Abrir de nuevo</button></div>` : ''}
     <div class="kpis">
       <div class="kpi"><div class="l">Vendido hoy</div><div class="v">${M.fmt$(d.total + d.senaEf + d.senaOtros)}</div><div class="small muted">${M.nVentas(d.ventas)} ventas</div></div>
       <div class="kpi"><div class="l">Debería haber en caja</div><div class="v ok">${M.fmt$(d.esperado)}</div><div class="small muted">en efectivo</div></div>
@@ -185,10 +185,12 @@ SCREENS.caja = () => {
         ${d.abonoEf ? `<tr><td>+ Pagos de fiado en efectivo</td><td class="n">${M.fmt$(d.abonoEf)}</td></tr>` : ''}
         ${d.senaEf ? `<tr><td>+ Abonos de pedidos en efectivo</td><td class="n">${M.fmt$(d.senaEf)}</td></tr>` : ''}
         <tr><td>− Salidas de plata</td><td class="n bad">${M.fmt$(d.totalSalidas)}</td></tr>
+        ${d.ajuste ? `<tr><td>${d.ajuste > 0 ? '+ Sobró' : '− Faltó'} en cierres anteriores</td><td class="n ${d.ajuste < 0 ? 'bad' : ''}">${M.fmt$(Math.abs(d.ajuste))}</td></tr>` : ''}
         <tr><td><b>= Debería haber</b></td><td class="n"><b>${M.fmt$(d.esperado)}</b></td></tr>
-        ${d.contado != null ? `<tr><td>Se contó</td><td class="n">${M.fmt$(d.contado)}</td></tr>` : ''}
+        ${d.contado != null ? `<tr><td>${d.cierres.length && d.cierres[d.cierres.length - 1].seLleva ? 'Quedó en caja' : 'Se contó'}</td><td class="n">${M.fmt$(d.contado)}</td></tr>` : ''}
       </tbody></table>
     </div>
+    ${d.cierres.length ? `<div class="card"><h2>Cierres de hoy</h2><ul class="list">${d.cierres.map((x, i) => `<li><div class="grow"><b>${i + 1}º cierre · ${M.hora(x.ts)}</b> · ${x.auto ? 'automático' : esc(usuarioNombre(x.por))}<div class="muted small">${x.auto ? 'No se contó la plata' : `Contó ${M.fmt$(x.contado)}${x.seLleva ? ` · se llevó ${M.fmt$(x.seLleva)} · quedó ${M.fmt$(x.queda)}` : ''}`}${x.reabre ? ` · se abrió de nuevo a las ${M.hora(x.reabre.ts)} (${esc(usuarioNombre(x.reabre.por))})` : ''}</div></div>${x.auto ? '' : x.diferencia ? `<b class="${x.diferencia > 0 ? 'ok' : 'bad'}">${x.diferencia > 0 ? '+' : '−'}${M.fmt$(Math.abs(x.diferencia))}</b>` : '<b class="ok">cuadró</b>'}</li>`).join('')}</ul></div>` : ''}
     <div class="card">
       <h2>Otros pagos</h2>
       <table class="t"><tbody>
@@ -198,14 +200,22 @@ SCREENS.caja = () => {
       </tbody></table>
     </div>
     <button class="btn block mb" data-act="salida" style="min-height:64px">💸 Anotar salida de plata</button>
-    <div class="card"><h2>Salidas de hoy</h2><ul class="list">${d.salidas.length ? d.salidas.map(s => `<li><div class="grow"><b>${M.MOTIVOS_SALIDA[s.motivo]?.nombre || s.motivo}</b>${s.detalle ? ' · ' + esc(s.detalle) : ''}<div class="muted small">${M.hora(s.ts)} · ${esc(usuarioNombre(s.userId))}</div></div><b class="bad">−${M.fmt$(s.monto)}</b>${(can('admin') || s.userId === state.user) && !d.caja.cerrada ? `<button class="btn sm danger" data-act="borrarSalida" data-id="${s.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">No han sacado plata hoy.</li>'}</ul></div>
+    <div class="card"><h2>Salidas de hoy</h2><ul class="list">${d.salidas.length ? d.salidas.map(s => `<li><div class="grow"><b>${M.MOTIVOS_SALIDA[s.motivo]?.nombre || s.motivo}</b>${s.detalle ? ' · ' + esc(s.detalle) : ''}<div class="muted small">${M.hora(s.ts)} · ${esc(usuarioNombre(s.userId))}</div></div><b class="bad">−${M.fmt$(s.monto)}</b>${(can('admin') || s.userId === state.user) && !d.caja.cerrada && !(d.cierres.length && s.ts <= d.cierres[d.cierres.length - 1].ts) ? `<button class="btn sm danger" data-act="borrarSalida" data-id="${s.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">No han sacado plata hoy.</li>'}</ul></div>
     <button class="btn block mb" data-act="go" data-to="ventas">🧾 Ver ventas de hoy</button>
     ${d.caja.cerrada
-      ? `<button class="btn primary block" data-act="go" data-to="cierre" style="min-height:68px;font-size:1.25rem">📤 Enviar informe por WhatsApp</button>${can('admin') ? '<button class="btn ghost block mt" data-act="reabrir">Reabrir el día</button>' : ''}`
-      : '<button class="btn primary block" data-act="cerrarDia" style="min-height:68px;font-size:1.25rem">🔒 Cerrar el día</button>'}`;
+      ? `<button class="btn primary block" data-act="go" data-to="cierre" style="min-height:68px;font-size:1.25rem">📤 Enviar informe</button><button class="btn block mt" data-act="reabrir" style="min-height:60px">🔓 Abrir la caja de nuevo</button>`
+      : '<button class="btn primary block" data-act="cerrarDia" style="min-height:68px;font-size:1.25rem">🔒 Cerrar caja</button>'}`;
   return { title: 'Caja de hoy', html };
 };
-ACT.reabrir = () => { const c = DB.get('cajas', M.hoy()); DB.put('cajas', { ...c, cerrada: false }); render(); toast('Día reabierto'); };
+// Cualquiera puede volver a abrir la caja (llegó alguien, segundo turno). Parte con lo que quedó.
+ACT.reabrir = () => {
+  const c = DB.get('cajas', M.hoy());
+  if (!c) return;
+  const cierres = (c.cierres || []).slice();
+  if (cierres.length) cierres[cierres.length - 1] = { ...cierres[cierres.length - 1], reabre: { ts: Date.now(), por: state.user } };
+  DB.put('cajas', { ...c, cerrada: false, auto: false, cierres });
+  render(); done('Caja abierta de nuevo', `Parte con ${M.fmt$(Number(c.conteo) || 0)}`);
+};
 
 ACT.cerrarDia = () => {
   const d = M.datosDia(M.hoy());
@@ -213,7 +223,10 @@ ACT.cerrarDia = () => {
     <p style="margin-top:0;font-size:1.1rem">Cuenta toda la plata en efectivo que hay en la caja y escríbela aquí.</p>
     <label>¿Cuánta plata hay?</label>${moneyInput('ciCont', '')}
     <div class="card mt" id="ciRes" style="padding:12px 14px"><div class="row"><span class="grow">Debería haber</span><b>${M.fmt$(d.esperado)}</b></div><div class="row" id="ciDif"></div></div>
-    <button class="btn primary block mt" id="ciOk" style="min-height:64px">Cerrar y preparar informe</button>`, {
+    <label>¿Te llevas plata ahora? <small>(si no, déjalo vacío)</small></label>${moneyInput('ciLleva', '')}
+    <div class="row muted" id="ciQueda" style="margin-top:6px"></div>
+    <button class="btn primary block mt" id="ciOk" style="min-height:64px">Cerrar caja</button>
+    <p class="muted small center" style="margin-bottom:0">Si después llega alguien, la puedes abrir de nuevo.</p>`, {
     focus: 'ciCont',
     mount: el => {
       const i = el.querySelector('#ciCont');
@@ -223,13 +236,23 @@ ACT.cerrarDia = () => {
         if (isNaN(v)) { box.innerHTML = ''; return; }
         const dif = v - d.esperado;
         box.innerHTML = dif === 0 ? '<span class="grow ok"><b>✅ Cuadra perfecto</b></span>' : `<span class="grow ${dif > 0 ? 'ok' : 'bad'}"><b>${dif > 0 ? 'Sobran' : 'Faltan'}</b></span><b class="${dif > 0 ? 'ok' : 'bad'}">${M.fmt$(Math.abs(dif))}</b>`;
+        const ll = num('ciLleva');
+        el.querySelector('#ciQueda').innerHTML = ll > 0 ? `<span class="grow">Queda en caja</span><b>${M.fmt$(v - ll)}</b>` : '';
       };
       i.addEventListener('input', () => setTimeout(upd, 0));
+      el.querySelector('#ciLleva').addEventListener('input', () => setTimeout(upd, 0));
       el.querySelector('#ciOk').addEventListener('click', () => {
         const v = num('ciCont');
         if (isNaN(v)) return toast('Escribe cuánta plata contaste');
+        const lleva = Math.max(0, num('ciLleva') || 0);
+        if (lleva > v) return toast('No te puedes llevar más de lo que hay');
+        const ts = Date.now();
+        // Lo que se lleva queda como salida "Retiro del dueño", así el turno siguiente cuadra
+        if (lleva) AVISOS.salida(DB.put('salidas', { ts, dia: M.hoy(), motivo: 'retiro', monto: lleva, detalle: 'Se llevó al cerrar caja', userId: state.user }));
         const c = DB.get('cajas', M.hoy());
-        DB.put('cajas', { ...c, cerrada: true, conteo: v, cerradaPor: state.user, tsCierre: Date.now() });
+        const cierre = { ts, por: state.user, contado: v, seLleva: lleva, queda: v - lleva, esperado: d.esperado, diferencia: v - d.esperado };
+        DB.put('cajas', { ...c, cerrada: true, auto: false, conteo: v - lleva, cerradaPor: state.user, tsCierre: ts, correoCierre: true, cierres: [...(c.cierres || []), cierre] });
+        correoCierre(M.hoy()).catch(e => console.error(e));
         closeSheet();
         go('cierre');
       });
@@ -250,6 +273,7 @@ SCREENS.cierre = () => {
     <div class="btns" style="flex-direction:column">
       <button class="btn ok block" data-act="pdfCompartir" data-dia="${dia}" style="min-height:70px;font-size:1.25rem">📤 Enviar informe (PDF)</button>
       <button class="btn block" data-act="pdfVer" data-dia="${dia}">⬇️ Descargar o ver el PDF</button>
+      ${cfg.correoUrl ? `<button class="btn block" data-act="pdfCorreo" data-dia="${dia}">✉ Mandarlo por correo</button>` : ''}
     </div>
     <details class="card mt"><summary style="cursor:pointer;font-weight:600">Enviar como texto (como antes)</summary>
     <div class="btns mt" style="flex-direction:column">
@@ -267,6 +291,10 @@ ACT.pdfCompartir = async d => {
   toast('Preparando el documento…');
   try { const r = await (await import('./informePdf.js')).compartirPdf(d.dia || M.hoy()); if (r === 'descargado') toast('PDF descargado. Búscalo en Descargas y mándalo por WhatsApp.', 5000); }
   catch (e) { console.error(e); toast('No se pudo crear el PDF. Revisa la conexión e inténtalo de nuevo.'); }
+};
+ACT.pdfCorreo = async d => {
+  toast('Preparando el correo…');
+  try { await correoCierre(d.dia || M.hoy()); toast('Informe enviado por correo con el PDF', 3500); } catch (e) { console.error(e); toast('No se pudo preparar el correo.'); }
 };
 ACT.pdfVer = async d => {
   toast('Preparando el documento…');
