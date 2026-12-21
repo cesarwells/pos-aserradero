@@ -481,7 +481,8 @@ function cobrar() {
     <div class="card" style="padding:12px 14px">${state.cart.map(l => `<div class="row small"><span class="grow">${esc(M.nombreLinea(l))}${l.kind === 'madera' ? ` · ${l.largo} m` : ''}</span><b>${M.fmt$(l.total)}</b></div>`).join('')}
     ${iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>+${M.fmt$(iva)}</b></div>` : ''}
     ${desc ? `<div class="row small ok"><span class="grow">Descuento</span><b>−${M.fmt$(desc)}</b></div>` : ''}
-    ${sena ? `<div class="row small ok"><span class="grow">Seña ya pagada</span><b>−${M.fmt$(sena)}</b></div>` : ''}</div>
+    ${sena ? `<div class="row small ok"><span class="grow">Seña ya pagada</span><b>−${M.fmt$(sena)}</b></div>` : ''}
+    <button class="btn sm" data-act="seguirAgregando" style="width:100%;margin-top:8px">＋ Agregar más productos</button></div>
     <div class="btns" style="margin-top:-4px">
       <button class="btn sm ${state.conIva ? 'primary' : ''}" data-act="toggleIva" style="flex:1">${state.conIva ? '✔ Con IVA · quitar' : '＋ Agregar IVA (19%)'}</button>
       <button class="btn sm ${desc ? 'primary' : ''}" data-act="descuento" style="flex:1">${desc ? '✔ Descuento ' + M.fmt$(desc) : '💲 Hacer descuento'}</button>
@@ -489,9 +490,11 @@ function cobrar() {
     <div class="total-line"><span>${sena ? 'Falta pagar' : 'Total a pagar'}</span><b>${M.fmt$(resto)}</b></div>
     ${pe && !resto ? '<button class="btn ok block" data-act="pagar" data-m="efectivo" style="min-height:80px;font-size:1.3rem">✅ Ya está pagado · Entregar</button>'
     : `<div class="paygrid">${Object.entries(M.PAGOS).map(([k, x]) => `<button class="paybtn" style="background:${x.color}" data-act="pagar" data-m="${k}"><span class="e">${x.icon}</span>${x.nombre}</button>`).join('')}</div>`}
+    ${pe ? '' : '<button class="btn block mt" data-act="enEspera">⏸ Dejar en espera</button>'}
     ${pe ? '' : '<button class="btn block mt" data-act="comoPedido" style="min-height:60px">📋 Es un pedido (se entrega otro día)</button>'}`);
 }
 ACT.comoPedido = () => pedidoDesdeCarro();
+ACT.seguirAgregando = () => { closeSheet(); render(); toast('Elige otro producto'); };
 ACT.toggleIva = () => { state.conIva = !state.conIva; cobrar(); };
 ACT.descuento = () => {
   const neto = state.cart.reduce((s, l) => s + l.total, 0);
