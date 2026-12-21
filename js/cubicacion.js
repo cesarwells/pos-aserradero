@@ -11,7 +11,9 @@ const largoNum = L => parseFloat(String(L).replace(',', '.'));
 // Tabla de la planilla del aserradero (3,20 m). Para otros largos se parte con
 // la misma regla de la planilla (diámetro² × largo) hasta tener la tabla real.
 const TABLA_320 = { 10: 0.032, 12: 0.057, 14: 0.063, 16: 0.082, 18: 0.104, 20: 0.128, 22: 0.155, 24: 0.184, 26: 0.216, 28: 0.251, 30: 0.288, 32: 0.328, 34: 0.37, 36: 0.415, 38: 0.462, 40: 0.512, 42: 0.564, 44: 0.62, 46: 0.677, 48: 0.737, 50: 0.8, 52: 0.865, 54: 0.933, 56: 1.004, 58: 1.016, 60: 1.152 };
-const formula = (d, L) => Math.round((d / 100) ** 2 * largoNum(L) * 1000) / 1000;
+// La planilla cubica el 4,10 como 4,00 m y el 5,10 como 5,00 m
+const LARGO_CUBICADO = { '3,20': 3.2, '4,10': 4, '5,10': 5 };
+const formula = (d, L) => Math.round((d / 100) ** 2 * (LARGO_CUBICADO[L] || largoNum(L)) * 1000) / 1000;
 function tablaFormula(L, hasta = 60) { const t = {}; for (let d = 10; d <= hasta; d += 2) t[d] = formula(d, L); return t; }
 
 export function tablas() {
@@ -20,7 +22,8 @@ export function tablas() {
   return {
     '3,20': t['3,20'] || { valores: TABLA_320, confirmada: true },
     '4,10': t['4,10'] || { valores: tablaFormula('4,10'), confirmada: false },
-    '5,10': t['5,10'] || { valores: tablaFormula('5,10'), confirmada: false },
+    // Tabla de la planilla (pestaña 5,00): 10–54 cm; 56–60 con la misma regla
+    '5,10': t['5,10'] || { valores: tablaFormula('5,10'), confirmada: true },
     ...Object.fromEntries(Object.entries(t).filter(([k]) => !LARGOS_CUB.includes(k))),
   };
 }
@@ -195,7 +198,7 @@ SCREENS.cubTablas = () => {
   const ds = Object.keys(t.valores).map(Number).sort((a, b) => a - b);
   const html = `
     <div class="seg mb">${Object.keys(T).map(l => `<button class="${l === L ? 'on' : ''}" data-act="cubTablaL" data-v="${l}">${l} m</button>`).join('')}</div>
-    ${t.confirmada ? '' : `<div class="banner warn">Esta tabla está calculada con la misma regla de tu planilla de 3,20 (diámetro × diámetro × largo). Revísala con tus medidas reales y toca Guardar.</div>`}
+    ${t.confirmada ? '' : `<div class="banner warn">Esta tabla está calculada con la misma regla de tu planilla (diámetro × diámetro × 4,00 m). Revísala con tus medidas reales y toca Guardar.</div>`}
     <div class="card"><p class="small muted" style="margin-top:0">Metros cúbicos de cada trozo según su diámetro. Las cubicaciones que ya están hechas no cambian.</p>
     <div class="cubin">${ds.map(d => `<label>${d} cm<input id="tb${d}" inputmode="decimal" value="${String(t.valores[d]).replace('.', ',')}"></label>`).join('')}</div>
     <div class="btns mt"><button class="btn sm" data-act="cubTablaMas">＋ Agregar diámetro ${ds[ds.length - 1] + 2}</button>${ds.length > 1 ? `<button class="btn sm" data-act="cubTablaMenos">− Quitar ${ds[ds.length - 1]}</button>` : ''}</div>
