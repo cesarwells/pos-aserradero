@@ -535,7 +535,16 @@ export function clienteForm(c, onSave) {
 render();
 DB.startSync();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Busca versiones nuevas seguido y se actualiza sola cuando no hay nada a medio hacer
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    const revisar = () => reg.update().catch(() => {});
+    setInterval(revisar, 5 * 60000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') revisar(); });
+  }).catch(() => {});
+  let nueva = false;
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) nueva = true; });
+  setInterval(() => { if (nueva && !sheetOpen() && !state.cart.length) location.reload(); }, 3000);
 }
 // Revisa cada minuto para el aviso de cierre
 setInterval(() => {
