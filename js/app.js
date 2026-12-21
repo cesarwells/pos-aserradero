@@ -493,7 +493,8 @@ function cobrar() {
     </div>
     <div class="total-line"><span>${sena ? 'Falta pagar' : 'Total a pagar'}</span><b>${M.fmt$(resto)}</b></div>
     ${pe && !resto ? '<button class="btn ok block" data-act="pagar" data-m="efectivo" style="min-height:80px;font-size:1.3rem">✅ Ya está pagado · Entregar</button>'
-    : `<div class="paygrid">${Object.entries(M.PAGOS).map(([k, x]) => `<button class="paybtn" style="background:${x.color}" data-act="pagar" data-m="${k}"><span class="e">${x.icon}</span>${x.nombre}</button>`).join('')}</div>`}
+    : `<div class="paygrid">${Object.entries(M.PAGOS).map(([k, x]) => `<button class="paybtn" style="background:${x.color}" data-act="pagar" data-m="${k}"><span class="e">${x.icon}</span>${x.nombre}</button>`).join('')}</div>
+      <button class="btn block mt" data-act="vuelto" data-t="${resto}" style="min-height:56px">💵 Paga con otro monto (calcular vuelto)</button>`}
     ${pe ? '' : '<button class="btn block mt" data-act="enEspera">⏸ Dejar en espera</button>'}
     ${pe ? '' : '<button class="btn block mt" data-act="comoPedido" style="min-height:60px">📋 Es un pedido (se entrega otro día)</button>'}`);
 }
@@ -532,6 +533,32 @@ ACT.editarLinea = d => {
 };
 ACT.elMas = d => { const i = document.getElementById('elQ'); const n = Math.max(1, (num('elQ') || 0) + Number(d.d)); i.value = M.fmtN(n); state._elUpd(); };
 ACT.elQuitar = d => { state.cart.splice(Number(d.i), 1); render(); state.cart.length ? cobrar() : closeSheet(); };
+ACT.vuelto = d => {
+  const total = Number(d.t);
+  const sug = [...new Set([Math.ceil(total / 1000) * 1000, Math.ceil(total / 5000) * 5000, Math.ceil(total / 10000) * 10000, 20000, 50000].filter(x => x > total))].sort((a, b) => a - b).slice(0, 4);
+  openSheet('Pago en efectivo', `
+    <div class="total-line"><span>Total</span><b>${M.fmt$(total)}</b></div>
+    <label style="font-size:1.1rem">¿Con cuánto pagó?</label>
+    ${moneyInput('vuR', '')}
+    <div class="quick">${sug.map(x => `<button data-act="vuSet" data-v="${x}">${M.fmt$(x)}</button>`).join('')}</div>
+    <div class="center mt"><div class="muted">Vuelto</div><div class="huge ok" id="vuV">$0</div></div>
+    <button class="btn ok block mt" id="vuOk" style="min-height:64px;font-size:1.2rem">Cobrar en efectivo</button>
+    <button class="btn block mt" data-act="cobrar">‹ Volver</button>`, {
+    focus: 'vuR',
+    mount: el => {
+      const upd = () => { const r = num('vuR'); const v = isNaN(r) ? 0 : r - total; const e = el.querySelector('#vuV'); e.textContent = v < 0 ? 'Faltan ' + M.fmt$(-v) : M.fmt$(v); e.className = 'huge ' + (v < 0 ? 'bad' : 'ok'); };
+      state._vuUpd = upd;
+      el.addEventListener('input', upd);
+      el.querySelector('#vuOk').addEventListener('click', () => {
+        const r = num('vuR');
+        if (!isNaN(r) && r < total) return toast('Lo que pagó no alcanza');
+        state._recibido = isNaN(r) ? 0 : r;
+        guardarVenta('efectivo');
+      });
+    },
+  });
+};
+ACT.vuSet = d => { const i = document.getElementById('vuR'); i.value = Number(d.v).toLocaleString('es-CL'); state._vuUpd(); };
 ACT.seguirAgregando = () => { closeSheet(); render(); toast('Elige otro producto'); };
 ACT.toggleIva = () => { state.conIva = !state.conIva; cobrar(); };
 ACT.descuento = () => {
@@ -585,7 +612,7 @@ function guardarVenta(pago, clienteId = null) {
   const sena = pe ? Math.min(bruto - descuento, senaDe(pe)) : 0;
   const total = bruto - descuento - sena;
   if (pe && !clienteId) clienteId = pe.clienteId;
-  const v = DB.put('ventas', { ts: Date.now(), dia: M.hoy(), userId: state.user, items: state.cart, total, bruto, neto, iva, descuento, sena, pago, clienteId: pago === 'fiado' || pe ? clienteId : null, pedidoId: pe ? pe.id : null });
+  const v = DB.put('ventas', { ts: Date.now(), dia: M.hoy(), userId: state.user, items: state.cart, total, bruto, neto, iva, descuento, sena, pago, ...(state._recibido ? { recibido: state._recibido, vuelto: state._recibido - total } : {}), clienteId: pago === 'fiado' || pe ? clienteId : null, pedidoId: pe ? pe.id : null });
   if (pe) DB.put('pedidos', { ...pe, estado: 'entregado', entregadoTs: Date.now(), entregadoPor: state.user, ventaId: v.id });
   if (pago === 'fiado') AVISOS.fiado(v);
   if (pe) AVISOS.pedidoEntregado(pe, v);
@@ -597,6 +624,9 @@ function guardarVenta(pago, clienteId = null) {
   render();
   const c = clienteId ? DB.get('clientes', clienteId) : null;
   if (pe) return done('Pedido entregado', `${M.fmt$(total)} cobrado · ${c ? c.nombre : ''}`);
+  const vu = state._recibido ? state._recibido - total : null;
+  state._recibido = 0;
+  if (vu != null) return done('Vuelto: ' + M.fmt$(vu), `Pagó con ${M.fmt$(vu + total)} · venta de ${M.fmt$(total)}`, 5000);
   done('Venta guardada', `${M.fmt$(total)} · ${M.PAGOS[pago].nombre}${c ? ' · ' + c.nombre : ''}`);
 }
 

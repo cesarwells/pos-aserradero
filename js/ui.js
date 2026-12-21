@@ -49,12 +49,12 @@ export function toast(msg, ms = 2600) {
   toastTimer = setTimeout(() => { o.innerHTML = ''; }, ms);
 }
 
-export function done(title = 'Venta guardada', sub = '') {
+export function done(title = 'Venta guardada', sub = '', ms = 1600) {
   const o = document.getElementById('overlay');
   clearTimeout(toastTimer);
   o.innerHTML = `<div class="done" data-act="closeOverlay"><div><div class="chk">${ic('check')}</div><h1>${esc(plain(title))}</h1>${sub ? `<p style="font-size:1.2rem">${esc(plain(sub))}</p>` : ''}</div></div>`;
   if (navigator.vibrate) navigator.vibrate(60);
-  toastTimer = setTimeout(() => { o.innerHTML = ''; }, 1600);
+  toastTimer = setTimeout(() => { o.innerHTML = ''; }, ms);
 }
 ACT.closeOverlay = () => { document.getElementById('overlay').innerHTML = ''; };
 
