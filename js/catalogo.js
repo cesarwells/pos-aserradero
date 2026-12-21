@@ -28,7 +28,7 @@ export const OTROS = [
   { nombre: 'Aserrín', icono: 'saco', unidad: 'saco', precio: 500 },
   { nombre: 'Aserrín', icono: 'aserrin', unidad: 'lote', precio: 0 },
   { nombre: 'Lampazo', icono: 'lampazo', unidad: 'lote', precio: 0, despacho: true },
-  { nombre: 'Charlata', icono: 'charlata', unidad: 'unidad', precio: 0 },
+  { nombre: 'Charlata', icono: 'charlata', unidad: 'unidad', precio: 1000, precios: [1000, 800] },
   { nombre: 'Cantonera', icono: 'cantonera', unidad: 'unidad', precio: 0 },
 ];
 const keyOtro = p => (p.nombre + '|' + p.unidad).toLowerCase();
@@ -61,7 +61,12 @@ export function cargarCatalogo() {
   OTROS.forEach((o, i) => {
     const ya = otros.find(p => keyOtro(p) === keyOtro(o));
     if (!ya) { DB.put('productos', { kind: 'otro', ...o, activo: true, orden: i + 1 }); n++; }
-    else if (!ya.precio && o.precio) DB.put('productos', { ...ya, precio: o.precio });
+    else {
+      const cambios = {};
+      if (!ya.precio && o.precio) cambios.precio = o.precio;
+      if (o.precios && !ya.precios) cambios.precios = o.precios;
+      if (Object.keys(cambios).length) DB.put('productos', { ...ya, ...cambios });
+    }
   });
   return n;
 }

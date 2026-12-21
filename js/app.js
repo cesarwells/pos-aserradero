@@ -33,6 +33,12 @@ const PERFILES = [
 for (const p of PERFILES) DB.seed('usuarios', { ...p, pin: '', activo: true });
 DB.seed('config', { id: 'config', negocio: 'Aserradero', destinatarios: [], horaCierre: '19:00' });
 
+// Charlata: viene de $1.000 y de $800 (botones rápidos al vender)
+function ajustarCharlata() {
+  for (const p of DB.all('productos')) if (p.kind === 'otro' && /charlata/i.test(p.nombre) && !p.precios) DB.put('productos', { ...p, precio: p.precio || 1000, precios: [1000, 800] });
+}
+ajustarCharlata(); setTimeout(ajustarCharlata, 8000);
+
 state.user = localStorage.getItem(LS_USER);
 if (state.user && !DB.get('usuarios', state.user)) state.user = null;
 
@@ -347,6 +353,7 @@ ACT.pick = d => {
     <div class="quick">${[5, 10, 20, 50, 100].map(n => `<button data-act="qSet" data-n="${n}">${n}</button>`).join('')}</div>
     <label>${libre ? 'Precio <small>(escribe a cuánto se vende)</small>' : 'Precio de cada una <small>(cámbialo si se lo dejaste a otro valor)</small>'}</label>
     ${moneyInput('qPrecio', p.precio || '')}
+    ${(p.precios || []).length ? `<div class="quick">${p.precios.map(v => `<button data-act="qPrecioSet" data-v="${v}">${M.fmt$(v)}</button>`).join('')}</div>` : ''}
     ${p.despacho ? `<label class="row" style="font-weight:600"><input type="checkbox" id="qDesp" style="width:28px;height:28px"> Con despacho</label><div id="qDespBox" class="hidden">${moneyInput('qDespMonto', p.costoDespacho || '', 'Costo del despacho')}</div>` : ''}
     <div class="total-line"><span>Total</span><b id="qTotal">${M.fmt$(p.precio || 0)}</b></div>
     <div class="btns">
@@ -382,6 +389,7 @@ function setQty(fn) {
 ACT.qMinus = () => setQty(v => v - 1);
 ACT.qPlus = () => setQty(v => v + 1);
 ACT.qSet = d => setQty(() => Number(d.n));
+ACT.qPrecioSet = d => { const i = document.getElementById('qPrecio'); i.value = Number(d.v).toLocaleString('es-CL'); i.dispatchEvent(new Event('input', { bubbles: true })); };
 function addFromSheet() {
   const p = DB.get('productos', state._pick);
   const cant = num('qCant');
