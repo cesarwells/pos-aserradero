@@ -10,7 +10,8 @@ for (let a = 2; a <= 15; a++) {
   CATALOGO.push({ tipo: 'tapa', grosor: 1, ancho: a, largo: L320, calidad: 'segunda' });
 }
 for (let a = 3; a <= 12; a++) CATALOGO.push({ tipo: 'palo', grosor: 2, ancho: a, largo: L320, calidad: '' });
-for (let a = 3; a <= 10; a++) CATALOGO.push({ tipo: 'palo', grosor: 3, ancho: a, largo: L320, calidad: '' });
+// Palos de 3× a 10×, hasta 10 de ancho (desde la medida cuadrada: 4×3 es lo mismo que 3×4)
+for (let g = 3; g <= 10; g++) for (let a = g; a <= 10; a++) CATALOGO.push({ tipo: 'palo', grosor: g, ancho: a, largo: L320, calidad: '' });
 
 // Los más vendidos (pantalla principal)
 const DESTACADOS = ['tabla|1|4|3,20|', 'tapa|1|4|3,20|primera', 'tapa|1|4|3,20|segunda', 'palo|2|3|3,20|', 'palo|2|4|3,20|'];
