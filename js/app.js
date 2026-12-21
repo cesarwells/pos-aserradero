@@ -682,9 +682,13 @@ function aCobrar() {
 }
 // Efectivo: pregunta con cuánto paga. Más = vuelto. Menos = el resto con otro medio o fiado.
 function efectivoSheet(total) {
-  // Montos con los que se suele pagar: los redondos que siguen (ej. $18.000 → $20.000, $25.000, $30.000, $50.000)
-  const sube = (m, extra = 0) => (Math.floor(total / m) + 1) * m + extra;
-  const billetes = [...new Set([total % 1000 ? sube(1000) : 0, sube(5000), sube(10000), sube(20000), sube(50000), sube(5000, 5000), sube(10000, 10000), sube(100000)].filter(x => x > total))].sort((a, b) => a - b).slice(0, 4);
+  // Montos con los que de verdad se paga (billetes chilenos), sin billetes de más:
+  // $18.000 → $20.000 (no $25.000, porque con $20.000 ya alcanza). $2.000 → $5.000, $10.000, $20.000.
+  const BILLETES = [20000, 10000, 5000, 2000, 1000];
+  const menor = x => { let r = x, m = x; for (const b of BILLETES) while (r >= b) { r -= b; m = b; } return r ? 0 : m; };
+  const sube = m => (Math.floor(total / m) + 1) * m;
+  const billetes = [...new Set([total % 1000 ? sube(1000) : 0, sube(2000), sube(5000), sube(10000), sube(20000), ...BILLETES])]
+    .filter(x => x > total && menor(x) && x - menor(x) < total).sort((a, b) => a - b).slice(0, 4);
   openSheet('¿Con cuánto paga?', `
     <div class="total-line" style="margin-top:0"><span>Total</span><b>${M.fmt$(total)}</b></div>
     ${moneyInput('efR', total)}
