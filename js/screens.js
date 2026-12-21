@@ -172,7 +172,7 @@ SCREENS.caja = () => {
   }
   const html = `
     <p class="muted" style="margin:0 4px 10px">${M.fechaLarga(dia)} · abrió ${esc(usuarioNombre(d.caja.abiertaPor))} a las ${M.hora(d.caja.ts)}</p>
-    ${d.caja.cerrada ? `<div class="banner ${d.diferencia === 0 ? 'ok' : 'warn'}"><span style="font-size:1.6rem">🔒</span><div class="grow">Día cerrado por ${esc(usuarioNombre(d.caja.cerradaPor))} a las ${M.hora(d.caja.tsCierre)}. ${d.diferencia === 0 ? 'Cuadró perfecto.' : (d.diferencia > 0 ? 'Sobraron ' : 'Faltaron ') + M.fmt$(Math.abs(d.diferencia))}</div></div>` : ''}
+    ${d.caja.cerrada ? `<div class="banner ${d.diferencia === 0 ? 'ok' : 'warn'}"><span style="font-size:1.6rem">🔒</span><div class="grow">${d.caja.auto ? 'Nadie cerró la caja: se cerró sola a las 22:00 con lo que debería haber (no se contó la plata).' : `Día cerrado por ${esc(usuarioNombre(d.caja.cerradaPor))} a las ${M.hora(d.caja.tsCierre)}.`} ${d.caja.auto ? '' : d.diferencia === 0 ? 'Cuadró perfecto.' : (d.diferencia > 0 ? 'Sobraron ' : 'Faltaron ') + M.fmt$(Math.abs(d.diferencia))}</div></div>` : ''}
     <div class="kpis">
       <div class="kpi"><div class="l">Vendido hoy</div><div class="v">${M.fmt$(d.total + d.senaEf + d.senaOtros)}</div><div class="small muted">${M.nVentas(d.ventas)} ventas</div></div>
       <div class="kpi"><div class="l">Debería haber en caja</div><div class="v ok">${M.fmt$(d.esperado)}</div><div class="small muted">en efectivo</div></div>

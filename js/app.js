@@ -100,7 +100,19 @@ function unirPerfiles() {
     if (ids.has(localStorage.getItem(LS_USER))) { localStorage.setItem(LS_USER, keep.id); if (state.user) state.user = keep.id; }
   }
 }
-const ajustes = () => { ajustarCharlata(); completarCatalogo(); unirPerfiles(); };
+// Cierre automático: si nadie cerró la caja, a las 22:00 se cierra sola con lo que
+// debería haber. Corre en cualquier celular que tenga la app abierta (o al abrirla después).
+function cierreAutomatico() {
+  const hoy = M.hoy(), hora = new Date().getHours();
+  for (const c of DB.all('cajas')) {
+    if (c.cerrada || !c.dia) continue;
+    if (c.dia > hoy || (c.dia === hoy && hora < 22)) continue;
+    const d = M.datosDia(c.dia);
+    DB.put('cajas', { ...c, cerrada: true, auto: true, conteo: d.esperado, cerradaPor: 'auto', tsCierre: Date.now() });
+  }
+}
+setInterval(cierreAutomatico, 60000);
+const ajustes = () => { ajustarCharlata(); completarCatalogo(); unirPerfiles(); cierreAutomatico(); };
 ajustes(); setTimeout(ajustes, 8000);
 
 state.user = localStorage.getItem(LS_USER);

@@ -246,7 +246,8 @@ export function informeTexto(dia) {
   if (d.senaEf) L.push(`+ Señas en efectivo: ${fmt$(d.senaEf)}`);
   if (d.totalSalidas) L.push(`− Salidas: ${fmt$(d.totalSalidas)}`);
   L.push(`= Debería haber: ${fmt$(d.esperado)}`);
-  if (d.contado != null) {
+  if (d.caja && d.caja.auto) L.push('_(La caja se cerró sola a las 22:00; no se contó la plata)_');
+  else if (d.contado != null) {
     L.push(`Se contó: ${fmt$(d.contado)}`);
     if (d.diferencia === 0) L.push('✅ Cuadra perfecto');
     else L.push(`${d.diferencia > 0 ? '⬆️ Sobran' : '⚠️ Faltan'} ${fmt$(Math.abs(d.diferencia))}`);
