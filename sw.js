@@ -1,6 +1,6 @@
 // Permite abrir la app sin internet. Los datos se guardan en el celular y se
 // suben a la nube cuando vuelve la conexión.
-const CACHE = 'aserradero-v3';
+const CACHE = 'aserradero-v4';
 const FILES = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/db.js', 'js/model.js', 'js/icons.js', 'js/ui.js', 'js/screens.js', 'js/admin.js', 'js/pedidos.js', 'js/catalogo.js', 'js/ic.js', 'js/notify.js', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-latin-700-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2', 'manifest.webmanifest', 'img/icon.svg', 'img/icon-192.png', 'img/icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -14,7 +14,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   // Primero internet (para tener siempre la última versión), si no hay, lo guardado.
   e.respondWith(
-    fetch(e.request).then(res => {
+    fetch(e.request, { cache: 'no-cache' }).then(res => {
       const copy = res.clone();
       caches.open(CACHE).then(c => c.put(e.request, copy));
       return res;
