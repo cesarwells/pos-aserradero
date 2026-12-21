@@ -522,7 +522,7 @@ SCREENS.reportes = () => {
   const tRetiros = salidas.filter(s => !M.MOTIVOS_SALIDA[s.motivo]?.gasto).reduce((s, x) => s + x.monto, 0);
   const porPago = {}; for (const v of ventas) porPago[v.pago] = (porPago[v.pago] || 0) + v.total;
   const g = M.agrupar(ventas);
-  const porVend = {}; for (const v of ventas) { porVend[v.userId] = porVend[v.userId] || { n: 0, t: 0 }; porVend[v.userId].n++; porVend[v.userId].t += v.total; }
+  const porVend = {}; for (const v of ventas) { porVend[v.userId] = porVend[v.userId] || { n: 0, t: 0 }; if (!v.devolucionDe) porVend[v.userId].n++; porVend[v.userId].t += v.total; }
   const porDia = {}; for (const v of ventas) porDia[v.dia] = (porDia[v.dia] || 0) + v.total;
   const dias = Object.keys(porDia).sort();
   const maxDia = Math.max(1, ...Object.values(porDia));
@@ -540,7 +540,7 @@ SCREENS.reportes = () => {
     <div class="seg">${pers.map(([k, n]) => `<button class="${per === k ? 'on' : ''}" data-act="rPer" data-v="${k}">${n}</button>`).join('')}</div>
     ${per === 'otro' ? `<div class="row mb"><input type="date" id="rD" value="${desde}"><span>a</span><input type="date" id="rH" value="${hasta}"></div>` : `<p class="muted" style="margin:0 4px 10px">${desde === hasta ? M.fechaLarga(desde) : `Del ${desde.split('-').reverse().join('-')} al ${hasta.split('-').reverse().join('-')}`}</p>`}
     <div class="kpis">
-      <div class="kpi"><div class="l">Vendido</div><div class="v">${M.fmt$(total)}</div><div class="small muted">${ventas.length} ventas${tSenas ? ` + señas ${M.fmt$(tSenas)}` : ''}</div></div>
+      <div class="kpi"><div class="l">Vendido</div><div class="v">${M.fmt$(total)}</div><div class="small muted">${M.nVentas(ventas)} ventas${tSenas ? ` + señas ${M.fmt$(tSenas)}` : ''}</div></div>
       <div class="kpi"><div class="l">Gastos + salidas</div><div class="v bad">${M.fmt$(tGastos + tSalGasto)}</div></div>
       <div class="kpi"><div class="l">Compras de madera</div><div class="v bad">${M.fmt$(tCompras)}</div></div>
       <div class="kpi"><div class="l">Queda (aprox.)</div><div class="v ${total - tGastos - tSalGasto - tCompras >= 0 ? 'ok' : 'bad'}">${M.fmt$(total - tGastos - tSalGasto - tCompras)}</div><div class="small muted">ventas − gastos − compras</div></div>

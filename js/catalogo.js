@@ -5,13 +5,16 @@ import * as DB from './db.js';
 const L320 = '3,20';
 // Precio de la pulgada según largo (sin IVA). 2×5 = 1 pulgada.
 export const PRECIO_PULGADA = { '3,20': 3500, '4,10': 8000, '5,10': 10000 };
-export const precioPieza = (g, a, largo) => Math.round((g * a / 10) * (PRECIO_PULGADA[largo] || 0) / 10) * 10;
+// En 3,20 las piezas anchas valen más por pulgada: ancho 9 = $4.000, ancho 10 o más = $4.500
+export const valorPulgada = (a, largo) => largo === L320 ? (a >= 10 ? 4500 : a === 9 ? 4000 : 3500) : (PRECIO_PULGADA[largo] || 0);
+export const precioPieza = (g, a, largo) => Math.round((g * a / 10) * valorPulgada(Math.max(g, a), largo) / 10) * 10;
+const precioViejo = (g, a, largo) => Math.round((g * a / 10) * (PRECIO_PULGADA[largo] || 0) / 10) * 10;
 export const CATALOGO = [];
 for (let a = 2; a <= 15; a++) CATALOGO.push({ tipo: 'tabla', grosor: 1, ancho: a, largo: L320, calidad: '' });
 // Tapas solo en 1×4 (más baratas que la tabla)
 CATALOGO.push({ tipo: 'tapa', grosor: 1, ancho: 4, largo: L320, calidad: 'primera', precio: 1000 });
 CATALOGO.push({ tipo: 'tapa', grosor: 1, ancho: 4, largo: L320, calidad: 'segunda', precio: 800 });
-for (let a = 3; a <= 12; a++) CATALOGO.push({ tipo: 'palo', grosor: 2, ancho: a, largo: L320, calidad: '' });
+for (let a = 2; a <= 12; a++) CATALOGO.push({ tipo: 'palo', grosor: 2, ancho: a, largo: L320, calidad: '' }); // 2×2 solo en 3,20
 // Palos de 3× a 10×, hasta 10 de ancho (desde la medida cuadrada: 4×3 es lo mismo que 3×4)
 for (let g = 3; g <= 10; g++) for (let a = g; a <= 10; a++) CATALOGO.push({ tipo: 'palo', grosor: g, ancho: a, largo: L320, calidad: '' });
 
@@ -37,6 +40,20 @@ const keyOtro = p => (p.nombre + '|' + p.unidad).toLowerCase();
 const DESTACADOS = ['tabla|1|4|3,20|', 'tapa|1|4|3,20|primera', 'tapa|1|4|3,20|segunda', 'palo|2|3|3,20|', 'palo|2|4|3,20|'];
 const key = p => [p.tipo, p.grosor, p.ancho, p.largo, p.calidad || ''].join('|');
 
+// Agrega en silencio productos nuevos del catálogo (ej. palo 2×2) si ya se cargó antes
+export function completarCatalogo() {
+  const madera = DB.all('productos').filter(p => p.kind === 'madera');
+  if (!madera.length) return;
+  const ex = new Set(madera.map(key));
+  // Precios nuevos de 3,20 para anchos 9 y más (solo si tenían el precio automático anterior)
+  for (const p of madera) {
+    if (p.largo !== L320 || p.tipo === 'tapa' || Math.max(p.grosor, p.ancho) < 9) continue;
+    const nuevo = precioPieza(p.grosor, p.ancho, p.largo);
+    if (p.precio === precioViejo(p.grosor, p.ancho, p.largo) && p.precio !== nuevo) DB.put('productos', { ...p, precio: nuevo });
+  }
+  CATALOGO.forEach((c, i) => { if (!ex.has(key(c)) && c.tipo === 'palo' && c.grosor === 2 && c.ancho === 2) DB.put('productos', { kind: 'madera', ...c, precio: precioPieza(c.grosor, c.ancho, c.largo), activo: true, destacado: false, orden: 100 + i }); });
+}
+
 export function cargarCatalogo() {
   const madera = DB.all('productos').filter(p => p.kind === 'madera');
   const existentes = new Set(madera.map(key));
@@ -46,7 +63,7 @@ export function cargarCatalogo() {
   // Precios: tapas con su precio fijo; el resto sin precio, por pulgada
   for (const p of madera) {
     const c = CATALOGO.find(x => key(x) === key(p));
-    if (c && c.precio && p.precio !== c.precio && (!p.precio || p.precio === precioPieza(p.grosor, p.ancho, p.largo))) DB.put('productos', { ...p, precio: c.precio });
+    if (c && c.precio && p.precio !== c.precio && (!p.precio || p.precio === precioPieza(p.grosor, p.ancho, p.largo) || p.precio === precioViejo(p.grosor, p.ancho, p.largo))) DB.put('productos', { ...p, precio: c.precio });
     else if (!p.precio && PRECIO_PULGADA[p.largo]) DB.put('productos', { ...p, precio: precioPieza(p.grosor, p.ancho, p.largo) });
   }
   let n = 0;

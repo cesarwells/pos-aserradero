@@ -92,6 +92,9 @@ const cli = id => DB.get('clientes', id)?.nombre || 'Cliente';
 const lineasItems = items => items.map(it => '• ' + M.nombreLinea(it) + (it.kind === 'madera' ? ` (${it.largo} m)` : '') + ' — ' + M.fmt$(it.total));
 
 export const AVISOS = {
+  ventaCambio(v, que) {
+    avisar(`Cambio en una venta: ${que.split(':')[0].split(' (')[0]}`, [que, '', `Venta de las ${M.hora(v.ts)} del ${new Date(v.ts).toLocaleDateString('es-CL')}, la hizo ${DB.get('usuarios', v.userId)?.nombre || ''}.`, ...lineasItems(v.items.map(it => ({ ...it, cantidad: Math.abs(it.cantidad) }))), `Total: ${M.fmt$(v.total)} (${M.PAGOS[v.pago]?.nombre})`]);
+  },
   fiado(v) {
     avisar(`Fiado: ${cli(v.clienteId)} ${M.fmt$(v.total)}`, [`Se le fió a ${cli(v.clienteId)} por ${M.fmt$(v.total)}.`, '', ...lineasItems(v.items), '', `Ahora debe en total: ${M.fmt$(Math.max(0, M.deudaCliente(v.clienteId).deuda))}`]);
   },

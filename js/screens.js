@@ -2,7 +2,7 @@
 import * as DB from './db.js';
 import * as M from './model.js';
 import { state, SCREENS, ACT, esc, val, num, me, can, toast, done, openSheet, closeSheet, go, render, moneyInput, avatar, confirmSheet, copy } from './ui.js';
-import { clienteForm } from './app.js';
+import { clienteForm, elegirCliente } from './app.js';
 import { AVISOS } from './notify.js';
 
 const usuarioNombre = id => DB.get('usuarios', id)?.nombre || (DB.all('usuarios', true).find(u => u.id === id)?.nombre) || '¿?';
@@ -82,7 +82,7 @@ SCREENS.cliente = ({ id }) => {
       </div>
     </div>
     <div class="card"><h2>Movimientos</h2><ul class="list">${mov.length ? mov.map(m => m.tipo === 'v'
-      ? `<li><div class="grow"><b>Llevó fiado</b> <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${esc(usuarioNombre(m.v.userId))}</span><div class="small">${m.v.items.map(it => esc(M.nombreLinea(it)) + (it.kind === 'madera' ? ` (${it.largo} m)` : '')).join(', ')}</div></div><b class="warn">+${M.fmt$(m.v.total)}</b></li>`
+      ? `<li><div class="grow"><b>${M.esDev(m.v) ? 'Devolvió' : 'Llevó fiado'}</b> <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${esc(usuarioNombre(m.v.userId))}</span><div class="small">${m.v.items.map(it => esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })) + (it.kind === 'madera' ? ` (${it.largo} m)` : '')).join(', ')}</div></div><b class="${m.v.total < 0 ? 'ok' : 'warn'}">${m.v.total < 0 ? '' : '+'}${M.fmt$(m.v.total)}</b></li>`
       : `<li><div class="grow"><b>Pagó</b> ${m.a.estado === 'pendiente' && can('pagos') ? '<span class="pill warn">por confirmar</span>' : m.a.estado === 'rechazado' ? '<span class="pill bad">rechazado</span>' : ''} <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${M.PAGOS[m.a.medio]?.nombre || ''} · ${esc(usuarioNombre(m.a.userId))}</span>${m.a.nota ? `<div class="small muted">${esc(m.a.nota)}</div>` : ''}</div><b class="ok" style="${m.a.estado === 'rechazado' ? 'text-decoration:line-through;opacity:.5' : ''}">−${M.fmt$(m.a.monto)}</b>${can('admin') ? `<button class="btn sm danger" data-act="borrarAbono" data-id="${m.a.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">Sin movimientos.</li>'}</ul></div>
     ${can('admin') && !mov.length ? `<button class="btn danger block" data-act="borrarCliente" data-id="${c.id}">Borrar cliente</button>` : ''}`;
   return { title: 'Cliente', html };
@@ -168,13 +168,13 @@ SCREENS.caja = () => {
   const d = M.datosDia(dia);
   if (!d.caja) {
     return { title: 'Caja de hoy', html: `<div class="card center" style="padding:28px"><div style="font-size:3rem">🔓</div><h2>La caja de hoy no está abierta</h2><p class="muted">${M.fechaLarga(dia)}</p><button class="btn primary block" data-act="abrirCaja">Abrir caja</button></div>
-      ${d.ventas.length ? `<div class="card"><p style="margin:0">Hay ${d.ventas.length} ventas hoy por ${M.fmt$(d.total)}.</p></div>` : ''}` };
+      ${d.ventas.length ? `<div class="card"><p style="margin:0">Hay ${M.nVentas(d.ventas)} ventas hoy por ${M.fmt$(d.total)}.</p></div>` : ''}` };
   }
   const html = `
     <p class="muted" style="margin:0 4px 10px">${M.fechaLarga(dia)} · abrió ${esc(usuarioNombre(d.caja.abiertaPor))} a las ${M.hora(d.caja.ts)}</p>
     ${d.caja.cerrada ? `<div class="banner ${d.diferencia === 0 ? 'ok' : 'warn'}"><span style="font-size:1.6rem">🔒</span><div class="grow">Día cerrado por ${esc(usuarioNombre(d.caja.cerradaPor))} a las ${M.hora(d.caja.tsCierre)}. ${d.diferencia === 0 ? 'Cuadró perfecto.' : (d.diferencia > 0 ? 'Sobraron ' : 'Faltaron ') + M.fmt$(Math.abs(d.diferencia))}</div></div>` : ''}
     <div class="kpis">
-      <div class="kpi"><div class="l">Vendido hoy</div><div class="v">${M.fmt$(d.total + d.senaEf + d.senaOtros)}</div><div class="small muted">${d.ventas.length} ventas</div></div>
+      <div class="kpi"><div class="l">Vendido hoy</div><div class="v">${M.fmt$(d.total + d.senaEf + d.senaOtros)}</div><div class="small muted">${M.nVentas(d.ventas)} ventas</div></div>
       <div class="kpi"><div class="l">Debería haber en caja</div><div class="v ok">${M.fmt$(d.esperado)}</div><div class="small muted">en efectivo</div></div>
     </div>
     <div class="card">
@@ -260,49 +260,160 @@ SCREENS.cierre = () => {
 ACT.copiarInforme = () => copy(state._informe || '');
 
 // ---------- Ventas del día ----------
+// Lo que borra un vendedor desaparece de su lista, pero los administradores
+// lo siguen viendo (tachado, con quién y cuándo) junto al historial de cambios.
 SCREENS.ventas = () => {
   const dia = state.params.dia || M.hoy();
-  const vs = DB.all('ventas').filter(v => v.dia === dia).sort((a, b) => b.ts - a.ts);
+  const admin = can('admin');
+  const vs = DB.all('ventas').filter(v => v.dia === dia && (admin || !v.anulada)).sort((a, b) => b.ts - a.ts);
   const activas = vs.filter(v => !v.anulada);
   const total = activas.reduce((s, v) => s + v.total, 0);
   const html = `
     ${can('reportes') ? `<div class="row mb"><input type="date" id="vDia" value="${dia}" max="${M.hoy()}"></div>` : ''}
-    <div class="kpis"><div class="kpi"><div class="l">${dia === M.hoy() ? 'Hoy' : M.fechaLarga(dia)}</div><div class="v">${M.fmt$(total)}</div><div class="small muted">${activas.length} ventas</div></div></div>
+    <div class="kpis"><div class="kpi"><div class="l">${dia === M.hoy() ? 'Hoy' : M.fechaLarga(dia)}</div><div class="v">${M.fmt$(total)}</div><div class="small muted">${M.nVentas(activas)} ${M.nVentas(activas) === 1 ? "venta" : "ventas"}</div></div></div>
+    <p class="muted small" style="margin:0 0 8px">Toca una venta para cambiar el pago, los precios, hacer una devolución o borrarla.</p>
     <div class="card"><ul class="list">${vs.length ? vs.map(v => {
       const c = v.clienteId ? DB.get('clientes', v.clienteId) : null;
-      return `<li class="tap" data-act="verVenta" data-id="${v.id}" style="${v.anulada ? 'opacity:.45' : ''}"><div class="grow"><div><b>${M.hora(v.ts)}</b> · ${esc(usuarioNombre(v.userId))} ${v.anulada ? '<span class="pill bad">anulada</span>' : ''}</div><div class="small">${v.items.map(it => esc(M.nombreLinea(it)) + (it.kind === 'madera' ? ` (${it.largo})` : '')).join(', ')}</div><div class="small muted">${M.PAGOS[v.pago].icon} ${M.PAGOS[v.pago].nombre}${c ? ' · ' + esc(c.nombre) : ''}</div></div><b style="${v.anulada ? 'text-decoration:line-through' : ''}">${M.fmt$(v.total)}</b></li>`;
+      const pills = (v.anulada ? `<span class="pill bad">borrada por ${esc(usuarioNombre(v.anuladaPor))}</span>` : '') + (M.esDev(v) ? '<span class="pill warn">devolución</span>' : '') + (admin && (v.cambios || []).length ? '<span class="pill">con cambios</span>' : '');
+      return `<li class="tap" data-act="verVenta" data-id="${v.id}" style="${v.anulada ? 'opacity:.5' : ''}"><div class="grow"><div><b>${M.hora(v.ts)}</b> · ${esc(usuarioNombre(v.userId))} ${pills}</div><div class="small">${v.items.map(it => (M.esDev(v) ? '' : '') + esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })) + (it.kind === 'madera' ? ` (${it.largo})` : '')).join(', ')}</div><div class="small muted">${M.PAGOS[v.pago].icon} ${M.PAGOS[v.pago].nombre}${c ? ' · ' + esc(c.nombre) : ''}</div></div><b style="${v.anulada ? 'text-decoration:line-through' : ''}">${M.fmt$(v.total)}</b></li>`;
     }).join('') : '<li class="muted">No hay ventas.</li>'}</ul></div>`;
   return {
     title: 'Ventas del día', html,
     mount: app => { const i = app.querySelector('#vDia'); if (i) i.addEventListener('change', () => { state.params = { dia: i.value || M.hoy() }; render(); }); },
   };
 };
+
+const puedeEditar = v => !v.anulada && (can('admin') || v.dia === M.hoy());
+function registrarCambio(v, que, extra = {}) {
+  const nv = DB.put('ventas', { ...v, ...extra, cambios: [...(v.cambios || []), { ts: Date.now(), userId: state.user, que }] });
+  AVISOS.ventaCambio(nv, que);
+  return nv;
+}
+// Recalcula totales de una venta (respeta IVA y seña)
+function recalcular(v, items) {
+  const neto = items.reduce((s, it) => s + it.total, 0);
+  const iva = v.iva ? Math.round(neto * 0.19) : 0;
+  const bruto = neto + iva;
+  const sena = Math.min(Math.max(bruto, 0), v.sena || 0);
+  return { items, neto, iva, bruto, sena, total: bruto - sena };
+}
+
 ACT.verVenta = d => {
   const v = DB.get('ventas', d.id);
   const c = v.clienteId ? DB.get('clientes', v.clienteId) : null;
-  const propia = v.userId === state.user && Date.now() - v.ts < 15 * 60000;
-  const puede = !v.anulada && (can('admin') || propia);
-  openSheet('Venta de las ' + M.hora(v.ts), `
-    <p class="muted" style="margin-top:0">${new Date(v.ts).toLocaleDateString('es-CL')} · vendió ${esc(usuarioNombre(v.userId))}</p>
-    <ul class="list">${v.items.map(it => `<li><div class="grow"><b>${esc(M.nombreLinea(it))}</b>${it.kind === 'madera' ? ` <span class="pill">${it.largo} m</span>` : ''}<div class="muted small">${M.fmt$(it.precio)} c/u${it.despacho ? ' + despacho ' + M.fmt$(it.despacho) : ''}${it.kind === 'madera' ? ' · ' + M.fmtN(it.pulgadas) + ' pulgadas' : ''}</div></div><b>${M.fmt$(it.total)}</b></li>`).join('')}</ul>
-    ${v.iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>+${M.fmt$(v.iva)}</b></div>` : ''}
+  const dev = M.esDev(v);
+  const ya = dev ? {} : M.devuelto(v);
+  const orig = dev ? DB.get('ventas', v.devolucionDe) : null;
+  const hayDevolver = !dev && v.items.some((it, i) => it.cantidad - (ya[i] || 0) > 0);
+  const ed = puedeEditar(v);
+  const hist = can('admin') ? [...(v.cambios || []), ...(v.anulada ? [{ ts: v.anuladaTs, userId: v.anuladaPor, que: 'Borró la venta' }] : [])] : [];
+  openSheet((dev ? 'Devolución de las ' : 'Venta de las ') + M.hora(v.ts), `
+    <p class="muted" style="margin-top:0">${new Date(v.ts).toLocaleDateString('es-CL')} · ${dev ? 'la hizo' : 'vendió'} ${esc(usuarioNombre(v.userId))}${orig ? ` · de la venta de las ${M.hora(orig.ts)}${orig.dia !== v.dia ? ' del ' + new Date(orig.ts).toLocaleDateString('es-CL') : ''}` : ''}</p>
+    <ul class="list">${v.items.map((it, i) => `<li><div class="grow"><b>${esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) }))}</b>${it.kind === 'madera' ? ` <span class="pill">${it.largo} m</span>` : ''}<div class="muted small">${M.fmt$(it.precio)} c/u${it.despacho ? ' + despacho ' + M.fmt$(it.despacho) : ''}${ya[i] ? ` · <b class="warn">devolvió ${M.fmtN(ya[i])}</b>` : ''}</div></div><b>${M.fmt$(it.total)}</b></li>`).join('')}</ul>
+    ${v.iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>${v.iva > 0 ? '+' : ''}${M.fmt$(v.iva)}</b></div>` : ''}
+    ${v.sena ? `<div class="row small"><span class="grow">Seña ya pagada</span><b>−${M.fmt$(v.sena)}</b></div>` : ''}
     <div class="total-line"><span>${M.PAGOS[v.pago].icon} ${M.PAGOS[v.pago].nombre}${c ? ' · ' + esc(c.nombre) : ''}</span><b>${M.fmt$(v.total)}</b></div>
-    ${v.anulada ? `<div class="banner warn">Anulada por ${esc(usuarioNombre(v.anuladaPor))}</div>` : ''}
-    ${puede ? `<button class="btn danger block" data-act="anularVenta" data-id="${v.id}">Anular esta venta</button>` : ''}`);
+    ${v.anulada ? `<div class="banner warn">Borrada por ${esc(usuarioNombre(v.anuladaPor))}${v.anuladaTs ? ' · ' + new Date(v.anuladaTs).toLocaleDateString('es-CL') + ' ' + M.hora(v.anuladaTs) : ''}</div>` : ''}
+    ${hist.length ? `<h3 class="mt" style="margin-bottom:4px">Historial</h3><ul class="list small">${hist.sort((a, b) => a.ts - b.ts).map(h => `<li><div class="grow">${esc(h.que)}<div class="muted">${esc(usuarioNombre(h.userId))} · ${new Date(h.ts).toLocaleDateString('es-CL')} ${M.hora(h.ts)}</div></div></li>`).join('')}</ul>` : ''}
+    ${ed && !dev ? `<div class="btns mt">
+      <button class="btn" data-act="ventaPago" data-id="${v.id}">💳 Cambiar pago</button>
+      <button class="btn" data-act="ventaPrecios" data-id="${v.id}">✏️ Cambiar precios</button>
+    </div>
+    ${hayDevolver ? `<button class="btn block mt" data-act="ventaDevolver" data-id="${v.id}">↩️ Devolución</button>` : ''}` : ''}
+    ${ed ? `<button class="btn danger block mt" data-act="anularVenta" data-id="${v.id}">Borrar ${dev ? 'esta devolución' : 'esta venta'}</button>` : ''}`);
 };
+
 ACT.anularVenta = d => {
   const v = DB.get('ventas', d.id);
-  confirmSheet('¿Anular la venta?', `Venta de ${M.fmt$(v.total)}. Ya no contará en la caja ni en el informe.`, 'Sí, anular', () => {
-    DB.put('ventas', { ...v, anulada: true, anuladaPor: state.user, anuladaTs: Date.now() });
-    render(); toast('Venta anulada');
+  const dev = M.esDev(v);
+  confirmSheet(dev ? '¿Borrar la devolución?' : '¿Borrar la venta?', `${dev ? 'Devolución' : 'Venta'} de ${M.fmt$(v.total)}. Ya no contará en la caja ni en el informe.`, 'Sí, borrar', () => {
+    const t = Date.now();
+    DB.put('ventas', { ...v, anulada: true, anuladaPor: state.user, anuladaTs: t });
+    if (!dev) for (const x of DB.all('ventas')) if (x.devolucionDe === v.id && !x.anulada) DB.put('ventas', { ...x, anulada: true, anuladaPor: state.user, anuladaTs: t });
+    AVISOS.ventaCambio(v, dev ? 'Borró una devolución' : 'Borró la venta');
+    closeSheet(); render(); toast(dev ? 'Devolución borrada' : 'Venta borrada');
   }, true);
 };
+
+ACT.ventaPago = d => {
+  const v = DB.get('ventas', d.id);
+  openSheet('¿Cómo se pagó?', `<div class="pay">${Object.entries(M.PAGOS).map(([k, p]) => `<button class="${k}" data-act="ventaPagoSet" data-id="${v.id}" data-p="${k}" style="${k === v.pago ? 'outline:4px solid #e2a72e' : ''}">${p.icon} ${p.nombre}</button>`).join('')}</div>`);
+};
+ACT.ventaPagoSet = d => {
+  const v = DB.get('ventas', d.id);
+  if (d.p === v.pago) return closeSheet();
+  const aplicar = clienteId => {
+    const cli = clienteId !== undefined ? clienteId : v.clienteId;
+    const que = `Cambió el pago de ${M.PAGOS[v.pago].nombre} a ${M.PAGOS[d.p].nombre}${d.p === 'fiado' && cli ? ' (' + (DB.get('clientes', cli)?.nombre || '') + ')' : ''}`;
+    registrarCambio(v, que, { pago: d.p, clienteId: d.p === 'fiado' || v.pedidoId ? cli : null });
+    // Las devoluciones de esta venta siguen el mismo medio de pago
+    for (const x of DB.all('ventas')) if (x.devolucionDe === v.id) DB.put('ventas', { ...x, pago: d.p, clienteId: d.p === 'fiado' ? cli : x.clienteId });
+    closeSheet(); render(); toast('Pago cambiado a ' + M.PAGOS[d.p].nombre);
+  };
+  if (d.p === 'fiado') return elegirCliente(id => aplicar(id), '¿A quién se le fió?', false);
+  aplicar();
+};
+
+ACT.ventaPrecios = d => {
+  const v = DB.get('ventas', d.id);
+  openSheet('Cambiar precios', `
+    <p class="muted" style="margin-top:0">Precio de cada una. El total se recalcula solo.</p>
+    ${v.items.map((it, i) => `<label>${esc(M.nombreLinea(it))}${it.kind === 'madera' ? ` · ${it.largo} m` : ''}</label>${moneyInput('vp' + i, it.precio)}`).join('')}
+    <div class="total-line"><span>Nuevo total</span><b id="vpTot">${M.fmt$(v.total)}</b></div>
+    <button class="btn primary block" id="vpOk">Guardar</button>`, {
+    mount: el => {
+      const items = () => v.items.map((it, i) => { const pr = num('vp' + i) || 0; return { ...it, precio: pr, total: it.cantidad * pr + (it.despacho || 0) }; });
+      el.addEventListener('input', () => { el.querySelector('#vpTot').textContent = M.fmt$(recalcular(v, items()).total); });
+      el.querySelector('#vpOk').addEventListener('click', () => {
+        const nuevos = items();
+        const cambios = nuevos.map((it, i) => it.precio !== v.items[i].precio ? `${M.nombreProducto(it)}: ${M.fmt$(v.items[i].precio)} → ${M.fmt$(it.precio)}` : null).filter(Boolean);
+        if (!cambios.length) return closeSheet();
+        const r = recalcular(v, nuevos);
+        registrarCambio(v, `Cambió precios (${cambios.join(', ')}). Total ${M.fmt$(v.total)} → ${M.fmt$(r.total)}`, r);
+        closeSheet(); render(); toast('Precios cambiados');
+      });
+    },
+  });
+};
+
+ACT.ventaDevolver = d => {
+  const v = DB.get('ventas', d.id);
+  const ya = M.devuelto(v);
+  const max = v.items.map((it, i) => Math.max(0, it.cantidad - (ya[i] || 0)));
+  openSheet('Devolución', `
+    <p class="muted" style="margin-top:0">¿Cuánto devuelve de cada cosa?</p>
+    <ul class="list">${v.items.map((it, i) => max[i] ? `<li><div class="grow"><b>${esc(M.nombreProducto(it))}</b>${it.kind === 'madera' ? ` <span class="pill">${it.largo} m</span>` : ''}<div class="muted small">Llevó ${M.fmtN(it.cantidad)}${ya[i] ? `, ya devolvió ${M.fmtN(ya[i])}` : ''} · ${M.fmt$(it.precio)} c/u</div></div>
+      <input id="dv${i}" type="text" inputmode="decimal" value="0" style="width:70px;text-align:center"><button class="btn sm" data-act="dvTodo" data-i="${i}" data-n="${max[i]}">Todo</button></li>` : '').join('')}</ul>
+    <div class="total-line"><span>${v.pago === 'fiado' ? 'Se le descuenta de la deuda' : `Se le devuelve (${M.PAGOS[v.pago].nombre})`}</span><b id="dvTot">$0</b></div>
+    <button class="btn primary block" id="dvOk">Guardar devolución</button>`, {
+    mount: el => {
+      const lineas = () => v.items.map((it, i) => {
+        const n = Math.min(max[i], Math.max(0, num('dv' + i) || 0));
+        return n ? { ...it, i, cantidad: -n, pulgadas: it.pulgadas ? -(it.pulgadas / it.cantidad) * n : 0, despacho: 0, total: -n * it.precio } : null;
+      }).filter(Boolean);
+      const calc = () => { const its = lineas(); const neto = its.reduce((s, x) => s + x.total, 0); const iva = v.iva ? Math.round(neto * 0.19) : 0; return { its, neto, iva, total: neto + iva }; };
+      const upd = () => { el.querySelector('#dvTot').textContent = M.fmt$(-calc().total); };
+      state._dvUpd = upd;
+      el.addEventListener('input', upd);
+      el.querySelector('#dvOk').addEventListener('click', () => {
+        const r = calc();
+        if (!r.its.length) return toast('Escribe cuánto devuelve');
+        DB.put('ventas', { ts: Date.now(), dia: M.hoy(), userId: state.user, items: r.its, neto: r.neto, iva: r.iva, bruto: r.total, sena: 0, total: r.total, pago: v.pago, clienteId: v.clienteId, devolucionDe: v.id });
+        const que = `Devolución: ${r.its.map(x => M.nombreLinea({ ...x, cantidad: -x.cantidad })).join(', ')} (${M.fmt$(-r.total)})`;
+        registrarCambio(v, que);
+        closeSheet(); render();
+        done('Devolución guardada', v.pago === 'fiado' ? `Se le bajó ${M.fmt$(-r.total)} de la deuda` : v.pago === 'efectivo' ? `Entrega ${M.fmt$(-r.total)} en efectivo` : `Devolver ${M.fmt$(-r.total)} por ${M.PAGOS[v.pago].nombre.toLowerCase()}`);
+      });
+    },
+  });
+};
+ACT.dvTodo = d => { const i = document.getElementById('dv' + d.i); i.value = d.n; state._dvUpd && state._dvUpd(); };
 
 // ---------- Menú "Más" ----------
 SCREENS.mas = () => {
   const u = me();
   const items = [
-    ['ventas', '🧾', 'Ventas de hoy', 'Lista y anular', true],
+    ['ventas', '🧾', 'Ventas de hoy', 'Cambiar, devolver o borrar', true],
     ['caja', '🔒', 'Cerrar el día', 'Contar caja e informe', true],
     ['reportes', '📊', 'Reportes', 'Semana, mes, pulgadas', can('reportes')],
     ['gastos', '🧮', 'Gastos', 'Luz, sueldos, otros', can('gastos')],

@@ -22,7 +22,15 @@ export const MOTIVOS_SALIDA = {
 export const UNIDADES = { unidad: ['unidad', 'unidades'], palada: ['palada', 'paladas'], saco: ['saco', 'sacos'], lote: ['lote', 'lotes'] };
 export const ROLES = { admin: 'Administrador', encargado: 'Encargado', vendedor: 'Vendedor' };
 
-export const fmt$ = v => '$' + Math.round(Number(v) || 0).toLocaleString('es-CL');
+export const fmt$ = v => { const n = Math.round(Number(v) || 0); return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-CL'); };
+// Devoluciones: se guardan como una venta en negativo, ligada a la original
+export const esDev = v => !!v.devolucionDe;
+export const nVentas = vs => vs.filter(v => !v.devolucionDe).length;
+export function devuelto(v) {
+  const r = {};
+  for (const d of DB.all('ventas')) if (d.devolucionDe === v.id && !d.anulada) for (const it of d.items) r[it.i] = (r[it.i] || 0) - it.cantidad;
+  return r;
+}
 export const fmtN = v => {
   const x = Math.round((Number(v) || 0) * 10) / 10;
   return x.toLocaleString('es-CL', { maximumFractionDigits: 1 });
@@ -136,10 +144,10 @@ export function agrupar(ventas) {
   }
   const largos = Object.keys(porLargo).sort((a, b) => parseFloat(a.replace(',', '.')) - parseFloat(b.replace(',', '.')));
   const bloques = largos.map(L => {
-    const lineas = Object.values(porLargo[L]).sort(ordenProductos);
+    const lineas = Object.values(porLargo[L]).filter(x => x.cantidad).sort(ordenProductos);
     return { largo: L, lineas, pulgadas: lineas.reduce((s, x) => s + x.pulgadas, 0), piezas: lineas.reduce((s, x) => s + x.cantidad, 0), total: lineas.reduce((s, x) => s + x.total, 0) };
   });
-  return { bloques, otros: Object.values(otros), despacho };
+  return { bloques, otros: Object.values(otros).filter(x => x.cantidad), despacho };
 }
 
 export function informeTexto(dia) {
@@ -169,6 +177,8 @@ export function informeTexto(dia) {
   L.push(`*Total vendido: ${fmt$(d.total + d.senaEf + d.senaOtros)}*`);
   for (const k of Object.keys(PAGOS)) if (pagos[k]) L.push(`${PAGOS[k].nombre}: ${fmt$(pagos[k])}`);
   if (d.senas.length) L.push('_(incluye señas de pedidos)_');
+  const devs = d.ventas.filter(esDev);
+  if (devs.length) L.push(`Devoluciones (ya descontadas): ${fmt$(devs.reduce((t, v) => t + v.total, 0))}`);
   const ivaDia = d.ventas.reduce((t, v) => t + (v.iva || 0), 0);
   if (ivaDia) L.push(`IVA cobrado (incluido arriba): ${fmt$(ivaDia)}`);
   L.push('');
@@ -225,7 +235,7 @@ export function informeTexto(dia) {
   }
   L.push('');
   const porVend = {};
-  for (const v of d.ventas) { const k = v.userId; porVend[k] = porVend[k] || { n: 0, t: 0 }; porVend[k].n++; porVend[k].t += v.total; }
+  for (const v of d.ventas) { const k = v.userId; porVend[k] = porVend[k] || { n: 0, t: 0 }; if (!esDev(v)) porVend[k].n++; porVend[k].t += v.total; }
   if (Object.keys(porVend).length) {
     L.push('*Por vendedor*');
     for (const [uid, x] of Object.entries(porVend)) L.push(`• ${usuarios[uid] || '¿?'}: ${fmt$(x.t)} (${x.n} ${x.n === 1 ? 'venta' : 'ventas'})`);
@@ -245,7 +255,7 @@ export function masVendidos(limit = 12) {
   const desde = Date.now() - 30 * 86400000;
   const cuenta = {};
   for (const v of DB.all('ventas')) {
-    if (v.anulada || v.ts < desde) continue;
+    if (v.anulada || v.devolucionDe || v.ts < desde) continue;
     for (const it of v.items) cuenta[it.productoId] = (cuenta[it.productoId] || 0) + 1;
   }
   const prods = DB.all('productos').filter(p => p.activo !== false);
