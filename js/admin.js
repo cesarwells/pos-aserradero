@@ -47,7 +47,9 @@ ACT.borrarEjemplos = () => confirmSheet('¿Borrar productos de ejemplo?', 'Las v
 }, true);
 
 // Generador de medidas
+let genDestacar = false;
 ACT.generador = () => {
+  genDestacar = !!state._nuevoDestacado; state._nuevoDestacado = false;
   const anchos = Array.from({ length: 20 }, (_, i) => i + 1);
   openSheet('Agregar maderas', `
     <p class="muted" style="margin-top:0">Elige y se crean todas las combinaciones de una vez. Después puedes cambiar cada precio.</p>
@@ -88,6 +90,7 @@ ACT.generador = () => {
         if (!larg.length) return toast('Marca al menos un largo');
         if (!cals.length) return toast('Elige la calidad');
         const existentes = new Set(DB.all('productos').filter(p => p.kind === 'madera').map(p => [p.tipo, p.grosor, p.ancho, p.largo, p.calidad || ''].join('|')));
+        const destacar = genDestacar;
         let n = 0, rep = 0;
         for (const L of larg) for (const a of anch) for (const c of cals) {
           const key = [tipo, grosor, a, L, c].join('|');
@@ -95,7 +98,7 @@ ACT.generador = () => {
           let precio = 0;
           if (modo() === 'pieza') precio = num('gPrecio') || 0;
           else { const pp = num('gPP' + L.replace(',', '')) || 0; precio = Math.round((grosor * a / 10) * pp / 10) * 10; }
-          DB.put('productos', { kind: 'madera', tipo, grosor, ancho: a, largo: L, calidad: c, precio, activo: true });
+          DB.put('productos', { kind: 'madera', tipo, grosor, ancho: a, largo: L, calidad: c, precio, activo: true, ...(destacar ? { destacado: true, orden: 1000 + n } : {}) });
           n++;
         }
         closeSheet(); render();
@@ -143,7 +146,8 @@ function borrarProd(p) {
 }
 
 ACT.editarOtro = d => {
-  const p = d && d.id ? DB.get('productos', d.id) : { kind: 'otro', nombre: '', icono: 'generico', unidad: 'unidad', precio: 0, activo: true };
+  const p = d && d.id ? DB.get('productos', d.id) : { kind: 'otro', nombre: '', icono: 'generico', unidad: 'unidad', precio: 0, activo: true, destacado: !!state._nuevoDestacado, orden: 1000 };
+  state._nuevoDestacado = false;
   openSheet(p.id ? 'Editar producto' : 'Otro producto', `
     <p class="muted" style="margin-top:0">Para cosas sin medida: aserrín, lampazo, charlata, cantonera, etc. Si se vende de varias formas (ej. aserrín por palada y por saco), crea uno por cada forma.</p>
     <label>Nombre</label><input id="eoN" value="${esc(p.nombre)}" placeholder="Ej: Aserrín">
@@ -615,3 +619,45 @@ ACT.borrarPrueba = () => {
     }, true);
   }, true);
 };
+
+// ================= PANTALLA PRINCIPAL: agregar y ordenar =================
+const principales = () => DB.all('productos').filter(p => p.destacado && p.activo !== false).sort((a, b) => (a.orden || 0) - (b.orden || 0));
+function reordenar(lista) { lista.forEach((p, i) => { if (p.orden !== i + 1) DB.put('productos', { ...p, orden: i + 1 }); }); }
+ACT.ordenarPrincipal = () => {
+  const lista = principales();
+  openSheet('Pantalla principal', `
+    <p class="muted" style="margin-top:0">Así aparecen al vender, de arriba hacia abajo (de a dos por fila en el celular). Usa las flechas para moverlos.</p>
+    <div class="card" style="padding:6px 12px"><ul class="list">${lista.map((p, i) => `<li>${productSVG(p, 40)}<div class="grow"><b>${esc(M.nombreProducto(p))}</b>${p.kind === 'madera' ? ` <span class="pill">${p.largo} m</span>` : ''}</div>
+      <button class="btn sm" data-act="ppMover" data-id="${p.id}" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir">↑</button>
+      <button class="btn sm" data-act="ppMover" data-id="${p.id}" data-d="1" ${i === lista.length - 1 ? 'disabled' : ''} aria-label="Bajar">↓</button>
+      <button class="btn sm danger" data-act="ppQuitar" data-id="${p.id}" aria-label="Quitar">✕</button></li>`).join('') || '<li class="muted">No hay productos en la pantalla principal.</li>'}</ul></div>
+    <button class="btn primary block" data-act="ppAgregar">＋ Agregar un producto a esta pantalla</button>`);
+};
+ACT.ppMover = d => {
+  const l = principales(); const i = l.findIndex(p => p.id === d.id); const j = i + Number(d.d);
+  if (j < 0 || j >= l.length) return;
+  [l[i], l[j]] = [l[j], l[i]]; reordenar(l); render(); ACT.ordenarPrincipal();
+};
+ACT.ppQuitar = d => { const p = DB.get('productos', d.id); DB.put('productos', { ...p, destacado: false }); render(); ACT.ordenarPrincipal(); };
+ACT.ppAgregar = () => {
+  const lista = () => {
+    const q = (val('ppQ') || '').toLowerCase().replace(/\s/g, '').replace(/[×*]/g, 'x');
+    const ps = DB.all('productos').filter(p => !p.destacado && p.activo !== false && (!q || (M.nombreProducto(p, true) + (p.kind === 'madera' ? p.grosor + 'x' + p.ancho : '')).toLowerCase().replace(/\s/g, '').replace(/×/g, 'x').includes(q))).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'madera' ? 1 : -1) || (a.largo || '').localeCompare(b.largo || '') || M.ordenProductos(a, b));
+    return ps.slice(0, 40).map(p => `<li class="tap" data-act="ppPick" data-id="${p.id}">${productSVG(p, 40)}<div class="grow"><b>${esc(M.nombreProducto(p))}</b>${p.kind === 'madera' ? ` <span class="pill">${p.largo} m</span>` : ''}<div class="small muted">${p.precio ? M.fmt$(p.precio) : 'Precio al vender'}</div></div><span class="muted">＋</span></li>`).join('') || '<li class="muted">No se encontró. Puedes crearlo abajo.</li>';
+  };
+  openSheet('Agregar a la pantalla principal', `
+    <input id="ppQ" placeholder="Buscar: 2x5, tabla, aserrín…" autocomplete="off">
+    <ul class="list mt" id="ppL">${lista()}</ul>
+    <div class="btns mt"><button class="btn" data-act="ppNuevoOtro">＋ Crear producto nuevo</button><button class="btn" data-act="ppNuevaMadera">＋ Crear medida de madera</button></div>`, {
+    focus: 'ppQ',
+    mount: el => el.querySelector('#ppQ').addEventListener('input', () => { el.querySelector('#ppL').innerHTML = iconizeLista(lista()); }),
+  });
+};
+const iconizeLista = h => h.replace(/＋/g, '+');
+ACT.ppPick = d => {
+  const p = DB.get('productos', d.id);
+  DB.put('productos', { ...p, destacado: true, orden: principales().length + 1 });
+  render(); toast('Agregado a la pantalla principal'); ACT.ordenarPrincipal();
+};
+ACT.ppNuevoOtro = () => { state._nuevoDestacado = true; ACT.editarOtro({}); };
+ACT.ppNuevaMadera = () => { state._nuevoDestacado = true; ACT.generador(); };

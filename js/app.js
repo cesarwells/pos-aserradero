@@ -268,7 +268,8 @@ SCREENS.vender = () => {
       if (!list.length) body = `<div class="card muted">Aquí van los productos que más se venden.${can('admin') ? ' Márcalos con ⭐ en Más → Productos.' : ''}</div>`;
       else body = `<div class="grid">${list.map(p => tile(p, true)).join('')}</div>`;
       body += `<div class="btns mt"><button class="btn" data-act="vTab" data-v="${M.LARGOS[0]}" style="min-height:70px;font-size:1.15rem">📏 Otras medidas</button><button class="btn" data-act="vTab" data-v="otros" style="min-height:70px;font-size:1.15rem">🪣 Aserrín y otros</button></div>
-        <button class="btn ghost block mt" data-act="vTab" data-v="buscar">🔍 Buscar una medida</button>`;
+        <button class="btn ghost block mt" data-act="vTab" data-v="buscar">🔍 Buscar una medida</button>
+        ${can('admin') ? '<button class="btn ghost block sm" data-act="ordenarPrincipal">✏️ Agregar u ordenar productos de esta pantalla</button>' : ''}`;
     } else if (t === 'otros') {
       list = prods.filter(p => p.kind !== 'madera').sort(M.ordenProductos);
       body = list.length ? `<div class="grid">${list.map(p => tile(p)).join('')}</div>` : '<div class="card muted">No hay otros productos.</div>';
