@@ -192,7 +192,7 @@ export function informeTexto(dia) {
   for (const s of d.senas) pagos[s.medio] = (pagos[s.medio] || 0) + s.monto;
   L.push(`*Total vendido: ${fmt$(d.total + d.senaEf + d.senaOtros)}*`);
   for (const k of Object.keys(PAGOS)) if (pagos[k]) L.push(`${PAGOS[k].nombre}: ${fmt$(pagos[k])}`);
-  if (d.senas.length) L.push('_(incluye señas de pedidos)_');
+  if (d.senas.length) L.push('_(incluye abonos de pedidos)_');
   const descDia = d.ventas.reduce((t, v) => t + (v.descuento || 0), 0);
   if (descDia) L.push(`Descuentos hechos (ya descontados): ${fmt$(descDia)}`);
   const devs = d.ventas.filter(esDev);
@@ -201,7 +201,7 @@ export function informeTexto(dia) {
   if (ivaDia) L.push(`IVA cobrado (incluido arriba): ${fmt$(ivaDia)}`);
   L.push('');
   if (d.senas.length) {
-    L.push('*Señas de pedidos recibidas*');
+    L.push('*Abonos de pedidos recibidos*');
     for (const s of d.senas) { const c = DB.get('clientes', s.pedido.clienteId); L.push(`• ${c ? c.nombre : 'Cliente'}: ${fmt$(s.monto)} (${PAGOS[s.medio]?.nombre || s.medio})`); }
     L.push('');
   }
@@ -243,7 +243,7 @@ export function informeTexto(dia) {
   L.push(`Sencillo inicial: ${fmt$(d.sencillo)}`);
   L.push(`+ Ventas en efectivo: ${fmt$(d.porPago.efectivo)}`);
   if (d.abonoEf) L.push(`+ Pagos de fiado en efectivo: ${fmt$(d.abonoEf)}`);
-  if (d.senaEf) L.push(`+ Señas en efectivo: ${fmt$(d.senaEf)}`);
+  if (d.senaEf) L.push(`+ Abonos de pedidos en efectivo: ${fmt$(d.senaEf)}`);
   if (d.totalSalidas) L.push(`− Salidas: ${fmt$(d.totalSalidas)}`);
   L.push(`= Debería haber: ${fmt$(d.esperado)}`);
   if (d.caja && d.caja.auto) L.push('_(La caja se cerró sola a las 22:00; no se contó la plata)_');

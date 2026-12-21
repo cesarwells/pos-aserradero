@@ -302,7 +302,7 @@ SCREENS.config = () => {
     <div class="card">
       <h2>✉ Avisos por correo</h2>
       ${cfg.correoUrl ? `<p class="ok" style="margin-top:0">Activados. Llegan a: <b>${esc(cfg.correos || '')}</b></p>
-        <p class="small muted">Se avisa cada fiado, pedido, seña, pago de fiado, salida de plata, gasto y compra de madera.</p>
+        <p class="small muted">Se avisa cada fiado, pedido, abono de pedido, pago de fiado, salida de plata, gasto y compra de madera.</p>
         <div class="btns"><button class="btn sm" data-act="correoProbar">Mandar correo de prueba</button><button class="btn sm" data-act="correoAyuda">Cambiar</button><button class="btn sm danger" data-act="correoQuitar">Desactivar</button></div>`
       : `<p class="muted" style="margin-top:0">Recibe un correo por cada fiado, pedido, pago de fiado, salida de plata, gasto o compra. Es gratis y se configura una vez (5 minutos).</p>
         <button class="btn primary block" data-act="correoAyuda">Activar avisos por correo</button>`}
@@ -555,7 +555,7 @@ SCREENS.reportes = () => {
     <div class="seg">${pers.map(([k, n]) => `<button class="${per === k ? 'on' : ''}" data-act="rPer" data-v="${k}">${n}</button>`).join('')}</div>
     ${per === 'otro' ? `<div class="row mb"><input type="date" id="rD" value="${desde}"><span>a</span><input type="date" id="rH" value="${hasta}"></div>` : `<p class="muted" style="margin:0 4px 10px">${desde === hasta ? M.fechaLarga(desde) : `Del ${desde.split('-').reverse().join('-')} al ${hasta.split('-').reverse().join('-')}`}</p>`}
     <div class="kpis">
-      <div class="kpi"><div class="l">Vendido</div><div class="v">${M.fmt$(total)}</div><div class="small muted">${M.nVentas(ventas)} ventas${tSenas ? ` + señas ${M.fmt$(tSenas)}` : ''}</div></div>
+      <div class="kpi"><div class="l">Vendido</div><div class="v">${M.fmt$(total)}</div><div class="small muted">${M.nVentas(ventas)} ventas${tSenas ? ` + abonos ${M.fmt$(tSenas)}` : ''}</div></div>
       <div class="kpi"><div class="l">Gastos + salidas</div><div class="v bad">${M.fmt$(tGastos + tSalGasto)}</div></div>
       <div class="kpi"><div class="l">Compras de madera</div><div class="v bad">${M.fmt$(tCompras)}</div></div>
       <div class="kpi"><div class="l">Queda (aprox.)</div><div class="v ${total - tGastos - tSalGasto - tCompras >= 0 ? 'ok' : 'bad'}">${M.fmt$(total - tGastos - tSalGasto - tCompras)}</div><div class="small muted">ventas − gastos − compras</div></div>

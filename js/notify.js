@@ -102,13 +102,13 @@ export const AVISOS = {
   pedido(p) {
     const total = p.items.reduce((s, l) => s + l.total, 0);
     const sena = (p.senas || []).reduce((s, x) => s + x.monto, 0);
-    avisar(`Pedido nuevo: ${cli(p.clienteId)} ${M.fmt$(total)}`, [`Pedido de ${cli(p.clienteId)} para el ${p.entrega ? M.fechaLarga(p.entrega) : '(sin fecha)'}.`, '', ...lineasItems(p.items), '', `Total: ${M.fmt$(total)}`, sena ? `Seña: ${M.fmt$(sena)}` : 'Sin seña', p.nota ? `Nota: ${p.nota}` : ''].filter(x => x !== ''));
+    avisar(`Pedido nuevo: ${cli(p.clienteId)} ${M.fmt$(total)}`, [`Pedido de ${cli(p.clienteId)} para el ${p.entrega ? M.fechaLarga(p.entrega) : '(sin fecha)'}.`, '', ...lineasItems(p.items), '', `Total: ${M.fmt$(total)}`, sena ? `Abono: ${M.fmt$(sena)}` : 'Sin abono', p.nota ? `Nota: ${p.nota}` : ''].filter(x => x !== ''));
   },
   pedidoEntregado(p, v) {
     avisar(`Pedido entregado: ${cli(p.clienteId)}`, [`Se entregó el pedido de ${cli(p.clienteId)}.`, `Cobrado al entregar: ${M.fmt$(v.total)} (${M.pagoTexto(v, false)})`]);
   },
   sena(p, monto, medio) {
-    avisar(`Seña de pedido: ${cli(p.clienteId)} ${M.fmt$(monto)}`, [`${cli(p.clienteId)} dejó ${M.fmt$(monto)} de seña (${M.PAGOS[medio]?.nombre}).`]);
+    avisar(`Abono de pedido: ${cli(p.clienteId)} ${M.fmt$(monto)}`, [`${cli(p.clienteId)} dejó ${M.fmt$(monto)} de abono (${M.PAGOS[medio]?.nombre}).`]);
   },
   abono(a) {
     avisar(`Pago de fiado: ${cli(a.clienteId)} ${M.fmt$(a.monto)}`, [`${cli(a.clienteId)} pagó ${M.fmt$(a.monto)} de su deuda (${M.PAGOS[a.medio]?.nombre}).`, a.estado === 'pendiente' ? 'Falta confirmarlo en la app (Fiados → Pagos por confirmar).' : '', a.nota ? `Nota: ${a.nota}` : '', `Le queda por pagar: ${M.fmt$(Math.max(0, M.deudaCliente(a.clienteId).deuda - (a.estado === 'pendiente' ? a.monto : 0)))}`].filter(Boolean));

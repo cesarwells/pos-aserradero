@@ -559,7 +559,7 @@ function cobrar() {
     <div class="card" style="padding:10px 12px">${state.cart.map((l, i) => `<div class="cobrolinea"><button class="grow nm" data-act="editarLinea" data-i="${i}"><b>${esc(M.nombreProducto(l))}</b>${l.kind === 'madera' ? ` · ${l.largo} m` : ''}<small>${M.fmt$(l.precio)} c/u · toca para cambiar</small></button><button class="q" data-act="lineaMas" data-i="${i}" data-d="-1">−</button><b class="c">${M.fmtN(l.cantidad)}</b><button class="q" data-act="lineaMas" data-i="${i}" data-d="1">+</button><b class="t">${M.fmt$(l.total)}</b></div>`).join('')}
     ${iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>+${M.fmt$(iva)}</b></div>` : ''}
     ${desc ? `<div class="row small ok"><span class="grow">Descuento</span><b>−${M.fmt$(desc)}</b></div>` : ''}
-    ${sena ? `<div class="row small ok"><span class="grow">Seña ya pagada</span><b>−${M.fmt$(sena)}</b></div>` : ''}
+    ${sena ? `<div class="row small ok"><span class="grow">Abono ya pagado</span><b>−${M.fmt$(sena)}</b></div>` : ''}
     <button class="btn sm" data-act="seguirAgregando" style="width:100%;margin-top:8px">＋ Agregar más productos</button></div>
     <div class="btns" style="margin-top:-4px">
       <button class="btn sm ${state.conIva ? 'primary' : ''}" data-act="toggleIva" style="flex:1">${state.conIva ? '✔ Con IVA · quitar' : '＋ Agregar IVA (19%)'}</button>

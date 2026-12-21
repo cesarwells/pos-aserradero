@@ -183,7 +183,7 @@ SCREENS.caja = () => {
         <tr><td>Sencillo inicial ${!d.caja.cerrada ? '<button class="btn sm ghost" data-act="editarSencillo">cambiar</button>' : ''}</td><td class="n">${M.fmt$(d.sencillo)}</td></tr>
         <tr><td>+ Ventas en efectivo</td><td class="n">${M.fmt$(d.porPago.efectivo)}</td></tr>
         ${d.abonoEf ? `<tr><td>+ Pagos de fiado en efectivo</td><td class="n">${M.fmt$(d.abonoEf)}</td></tr>` : ''}
-        ${d.senaEf ? `<tr><td>+ Señas de pedidos en efectivo</td><td class="n">${M.fmt$(d.senaEf)}</td></tr>` : ''}
+        ${d.senaEf ? `<tr><td>+ Abonos de pedidos en efectivo</td><td class="n">${M.fmt$(d.senaEf)}</td></tr>` : ''}
         <tr><td>− Salidas de plata</td><td class="n bad">${M.fmt$(d.totalSalidas)}</td></tr>
         <tr><td><b>= Debería haber</b></td><td class="n"><b>${M.fmt$(d.esperado)}</b></td></tr>
         ${d.contado != null ? `<tr><td>Se contó</td><td class="n">${M.fmt$(d.contado)}</td></tr>` : ''}
@@ -194,7 +194,7 @@ SCREENS.caja = () => {
       <table class="t"><tbody>
         ${['transferencia', 'tarjeta', 'fiado'].map(k => `<tr><td>${M.PAGOS[k].icon} ${M.PAGOS[k].nombre}</td><td class="n">${M.fmt$(d.porPago[k])}</td></tr>`).join('')}
         ${d.abonoOtros ? `<tr><td>Pagos de fiado (transf./tarjeta)</td><td class="n">${M.fmt$(d.abonoOtros)}</td></tr>` : ''}
-        ${d.senaOtros ? `<tr><td>Señas de pedidos (transf./tarjeta)</td><td class="n">${M.fmt$(d.senaOtros)}</td></tr>` : ''}
+        ${d.senaOtros ? `<tr><td>Abonos de pedidos (transf./tarjeta)</td><td class="n">${M.fmt$(d.senaOtros)}</td></tr>` : ''}
       </tbody></table>
     </div>
     <button class="btn block mb" data-act="salida" style="min-height:64px">💸 Anotar salida de plata</button>
@@ -314,7 +314,7 @@ ACT.verVenta = d => {
     <ul class="list">${v.items.map((it, i) => `<li><div class="grow"><b>${esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) }))}</b>${it.kind === 'madera' ? ` <span class="pill">${it.largo} m</span>` : ''}<div class="muted small">${M.fmt$(it.precio)} c/u${it.despacho ? ' + despacho ' + M.fmt$(it.despacho) : ''}${ya[i] ? ` · <b class="warn">devolvió ${M.fmtN(ya[i])}</b>` : ''}</div></div><b>${M.fmt$(it.total)}</b></li>`).join('')}</ul>
     ${v.iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>${v.iva > 0 ? '+' : ''}${M.fmt$(v.iva)}</b></div>` : ''}
     ${v.descuento ? `<div class="row small"><span class="grow">Descuento</span><b class="ok">−${M.fmt$(v.descuento)}</b></div>` : ''}
-    ${v.sena ? `<div class="row small"><span class="grow">Seña ya pagada</span><b>−${M.fmt$(v.sena)}</b></div>` : ''}
+    ${v.sena ? `<div class="row small"><span class="grow">Abono ya pagado</span><b>−${M.fmt$(v.sena)}</b></div>` : ''}
     <div class="total-line"><span>${M.pagoTexto(v)}${c ? ' · ' + esc(c.nombre) : ''}</span><b>${M.fmt$(v.total)}</b></div>
     ${v.anulada ? `<div class="banner warn">Borrada por ${esc(usuarioNombre(v.anuladaPor))}${v.anuladaTs ? ' · ' + new Date(v.anuladaTs).toLocaleDateString('es-CL') + ' ' + M.hora(v.anuladaTs) : ''}</div>` : ''}
     ${hist.length ? `<h3 class="mt" style="margin-bottom:4px">Historial</h3><ul class="list small">${hist.sort((a, b) => a.ts - b.ts).map(h => `<li><div class="grow">${esc(h.que)}<div class="muted">${esc(usuarioNombre(h.userId))} · ${new Date(h.ts).toLocaleDateString('es-CL')} ${M.hora(h.ts)}</div></div></li>`).join('')}</ul>` : ''}

@@ -14,6 +14,16 @@ export const ESTADOS = {
 };
 export const senaDe = p => (p.senas || []).reduce((s, x) => s + x.monto, 0);
 const totalDe = p => p.items.reduce((s, l) => s + l.total, 0);
+// Retiros por partes: p.retiros = [{ ts, userId, items: [{ i, cantidad }] }]
+export function retirado(p) { const r = {}; for (const x of p.retiros || []) for (const it of x.items) r[it.i] = (r[it.i] || 0) + it.cantidad; return r; }
+export function faltaRetirar(p) {
+  if (p.estado === 'cancelado') return [];
+  const r = retirado(p);
+  // Pedidos entregados antes de que existieran los retiros: se cuentan como retirados completos
+  if (p.estado === 'entregado' && !p.retiros) return [];
+  return p.items.map((l, i) => ({ i, l, falta: Math.max(0, l.cantidad - (r[i] || 0)) })).filter(x => x.falta > 0);
+}
+const pendienteRetiro = p => p.estado === 'entregado' && faltaRetirar(p).length > 0;
 const nomCli = p => DB.get('clientes', p.clienteId)?.nombre || 'Cliente';
 const telWa = t => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 9 && d[0] === '9') d = '56' + d; if (d.length === 8) d = '569' + d; return d; };
 const fechaCorta = f => f ? new Date(f + 'T12:00').toLocaleDateString('es-CL', { weekday: 'short', day: 'numeric', month: 'short' }) : 'Sin fecha';
@@ -35,7 +45,7 @@ function pedidoForm(base, editar = false) {
     <label>¿Para cuándo?</label>
     <div class="chips" id="pfQ">${[['Hoy', 0], ['Mañana', 1], ['En 2 días', 2], ['En 1 semana', 7]].map(([n, d]) => `<button data-act="pfDia" data-v="${masDias(d)}">${n}</button>`).join('')}</div>
     <input type="date" id="pfF" value="${base.entrega || masDias(1)}">
-    ${editar ? '' : `<label>Seña o abono <small>(si dejó plata adelantada)</small></label>${moneyInput('pfS', '', 'Sin seña')}
+    ${editar ? '' : `<label>Abono <small>(si dejó plata adelantada)</small></label>${moneyInput('pfS', '', 'Sin abono')}
     <div class="chips mt" id="pfM">${['efectivo', 'transferencia', 'tarjeta'].map((k, i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${k}">${M.PAGOS[k].icon} ${M.PAGOS[k].nombre}</button>`).join('')}</div>`}
     <label>Nota <small>(opcional: dirección, cómo lo quiere, etc.)</small></label><input id="pfN" value="${esc(base.nota || '')}">
     <button class="btn primary block mt" id="pfOk" style="min-height:64px">${editar ? 'Guardar' : '📋 Guardar pedido'}</button>`, {
@@ -47,7 +57,7 @@ function pedidoForm(base, editar = false) {
         closeSheet(); render(); return toast('Pedido guardado');
       }
       const sena = num('pfS');
-      if (sena > total) return toast('La seña no puede ser mayor que el total');
+      if (sena > total) return toast('El abono no puede ser mayor que el total');
       const senas = sena > 0 ? [{ ts: Date.now(), dia: M.hoy(), monto: sena, medio: el.querySelector('#pfM .on').dataset.v, userId: state.user }] : [];
       const p = DB.put('pedidos', { ts: Date.now(), userId: state.user, clienteId: base.clienteId, items: base.items, entrega, nota: val('pfN'), estado: 'pendiente', senas });
       AVISOS.pedido(p);
@@ -67,23 +77,25 @@ SCREENS.pedidos = () => {
   const H = M.hoy();
   const all = DB.all('pedidos');
   const activos = all.filter(p => p.estado === 'pendiente' || p.estado === 'listo').sort((a, b) => (a.entrega || '9').localeCompare(b.entrega || '9'));
+  const porRetirar = all.filter(pendienteRetiro).sort((a, b) => (a.entregadoTs || 0) - (b.entregadoTs || 0));
   const fila = p => {
     const atras = (p.estado === 'pendiente' || p.estado === 'listo') && p.entrega && p.entrega < H;
     const saldo = totalDe(p) - senaDe(p);
-    return `<li class="tap" data-act="go" data-to="pedido" data-id="${p.id}"><div class="grow"><b>${esc(nomCli(p))}</b> <span class="pill ${ESTADOS[p.estado].pill}">${ESTADOS[p.estado].nombre}</span>
+    return `<li class="tap" data-act="go" data-to="pedido" data-id="${p.id}"><div class="grow"><b>${esc(nomCli(p))}</b> ${pendienteRetiro(p) ? '<span class="pill warn">Pagado · falta retirar</span>' : `<span class="pill ${ESTADOS[p.estado].pill}">${ESTADOS[p.estado].nombre}</span>`}${p.retiros && p.estado !== 'entregado' ? ' <span class="pill">retirando</span>' : ''}
       <div class="small">${p.items.map(l => esc(M.nombreLinea(l)) + (l.kind === 'madera' ? ` (${l.largo})` : '')).join(', ')}</div>
-      <div class="small ${atras ? 'bad' : 'muted'}">${atras ? '⚠️ Atrasado · ' : ''}📅 ${fechaCorta(p.entrega)}${senaDe(p) ? ` · seña ${M.fmt$(senaDe(p))}` : ''}</div></div>
+      <div class="small ${atras ? 'bad' : 'muted'}">${atras ? '⚠️ Atrasado · ' : ''}📅 ${fechaCorta(p.entrega)}${senaDe(p) ? ` · abonó ${M.fmt$(senaDe(p))}` : ''}</div></div>
       <div class="right"><b>${M.fmt$(totalDe(p))}</b>${p.estado !== 'entregado' && p.estado !== 'cancelado' && senaDe(p) ? `<div class="small muted">falta ${M.fmt$(saldo)}</div>` : ''}</div></li>`;
   };
   let html = `<button class="btn primary block mb" data-act="nuevoPedido" style="min-height:64px">＋ Nuevo pedido</button>
-    <div class="seg">${[['activos', `Por entregar (${activos.length})`], ['entregados', 'Entregados'], ['cancelados', 'Cancelados']].map(([k, n]) => `<button class="${f === k ? 'on' : ''}" data-act="pedFiltro" data-v="${k}">${n}</button>`).join('')}</div>`;
+    <div class="seg">${[['activos', `Por entregar (${activos.length + porRetirar.length})`], ['entregados', 'Entregados'], ['cancelados', 'Cancelados']].map(([k, n]) => `<button class="${f === k ? 'on' : ''}" data-act="pedFiltro" data-v="${k}">${n}</button>`).join('')}</div>`;
   if (f === 'activos') {
     const grupos = [
       ['⚠️ Atrasados', activos.filter(p => p.entrega && p.entrega < H)],
       ['📅 Para hoy', activos.filter(p => p.entrega === H)],
       ['🗓️ Próximos', activos.filter(p => !p.entrega || p.entrega > H)],
     ];
-    if (!activos.length) html += '<div class="card muted">No hay pedidos por entregar.</div>';
+    grupos.push(['📦 Pagados, falta que retiren', porRetirar]);
+    if (!activos.length && !porRetirar.length) html += '<div class="card muted">No hay pedidos por entregar.</div>';
     for (const [t, g] of grupos) if (g.length) html += `<div class="card"><h2>${t}</h2><ul class="list">${g.map(fila).join('')}</ul></div>`;
   } else {
     const est = f === 'entregados' ? 'entregado' : 'cancelado';
@@ -111,6 +123,8 @@ SCREENS.pedido = ({ id }) => {
   const cfg = DB.get('config', 'config') || {};
   const msgListo = encodeURIComponent(`Hola ${(c?.nombre || '').split(' ')[0]}, le escribimos del ${cfg.negocio || 'aserradero'}. Su pedido ya está listo para retirar.${total - sena > 0 ? ` Saldo por pagar: ${M.fmt$(total - sena)}.` : ''} ¡Gracias!`);
   const usuario = id => DB.all('usuarios', true).find(u => u.id === id)?.nombre || '';
+  const ret = retirado(p);
+  const falta = faltaRetirar(p);
   const pulg = {};
   for (const l of p.items) if (l.kind === 'madera') pulg[l.largo] = (pulg[l.largo] || 0) + l.pulgadas;
   const html = `
@@ -121,27 +135,29 @@ SCREENS.pedido = ({ id }) => {
       <p class="small muted" style="margin:6px 0 0">Anotado por ${esc(usuario(p.userId))} el ${new Date(p.ts).toLocaleDateString('es-CL')}</p>
     </div>
     <div class="card"><h2>Qué lleva</h2>
-      <ul class="list">${p.items.map(l => `<li><div class="grow"><b>${esc(M.nombreLinea(l))}</b>${l.kind === 'madera' ? ` <span class="pill">${l.largo} m</span>` : ''}<div class="small muted">${M.fmt$(l.precio)} c/u${l.despacho ? ' + despacho ' + M.fmt$(l.despacho) : ''}</div></div><b>${M.fmt$(l.total)}</b></li>`).join('')}</ul>
+      <ul class="list">${p.items.map((l, i) => { const ya = ret[i] || 0; const f = Math.max(0, l.cantidad - ya); return `<li><div class="grow"><b>${esc(M.nombreLinea(l))}</b>${l.kind === 'madera' ? ` <span class="pill">${l.largo} m</span>` : ''}<div class="small muted">${M.fmt$(l.precio)} c/u${l.despacho ? ' + despacho ' + M.fmt$(l.despacho) : ''}</div>${p.retiros ? `<div class="small"><b class="ok">Se llevó ${M.fmtN(ya)}</b> · ${f ? `<b class="warn">faltan ${M.fmtN(f)}</b>` : '<b class="ok">completo ✓</b>'}</div>` : ''}</div><b>${M.fmt$(l.total)}</b></li>`; }).join('')}</ul>
       ${Object.keys(pulg).length ? `<p class="small muted">${Object.entries(pulg).map(([L, v]) => `${M.fmtN(v)} pulgadas de ${L} m`).join(' · ')}</p>` : ''}
       <table class="t"><tbody>
         <tr><td>Total</td><td class="n"><b>${M.fmt$(total)}</b></td></tr>
-        ${(p.senas || []).map(s => `<tr><td class="ok">Seña ${new Date(s.ts).toLocaleDateString('es-CL')} (${M.PAGOS[s.medio]?.nombre})</td><td class="n ok">−${M.fmt$(s.monto)}</td></tr>`).join('')}
+        ${(p.senas || []).map(s => `<tr><td class="ok">Abono ${new Date(s.ts).toLocaleDateString('es-CL')} (${M.PAGOS[s.medio]?.nombre})</td><td class="n ok">−${M.fmt$(s.monto)}</td></tr>`).join('')}
         ${sena ? `<tr><td><b>Falta pagar</b></td><td class="n"><b>${M.fmt$(Math.max(0, total - sena))}</b></td></tr>` : ''}
       </tbody></table>
     </div>
+    ${(p.retiros || []).length ? `<div class="card"><h2>Retiros</h2><ul class="list small">${p.retiros.map(x => `<li><div class="grow"><b>${new Date(x.ts).toLocaleDateString('es-CL')} ${M.hora(x.ts)}</b> · ${esc(usuario(x.userId))}<div>${x.items.map(it => esc(M.nombreLinea({ ...p.items[it.i], cantidad: it.cantidad }))).join(', ')}</div></div></li>`).join('')}</ul></div>` : ''}
+    ${falta.length && (activo || p.estado === 'entregado') ? `<button class="btn block mb" data-act="retiroPedido" data-id="${p.id}" style="min-height:64px;font-size:1.15rem">🚚 Anotar lo que se lleva hoy</button>` : ''}
     ${activo ? `
-      <button class="btn ok block mb" data-act="entregarPedido" data-id="${p.id}" style="min-height:70px;font-size:1.25rem">📦 Entregar y cobrar</button>
+      <button class="btn ok block mb" data-act="entregarPedido" data-id="${p.id}" style="min-height:70px;font-size:1.25rem">💵 Cobrar el pedido</button>
       <div class="btns mb">
         ${p.estado === 'pendiente' ? `<button class="btn" data-act="pedidoListo" data-id="${p.id}">✅ Marcar listo</button>` : `<button class="btn" data-act="pedidoPendiente" data-id="${p.id}">↩️ Volver a pendiente</button>`}
-        <button class="btn" data-act="agregarSena" data-id="${p.id}">💵 Agregar seña</button>
+        <button class="btn" data-act="agregarSena" data-id="${p.id}">💵 Agregar abono</button>
       </div>
       <div class="btns mb">
         ${telWa(c?.telefono) ? `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${telWa(c.telefono)}?text=${msgListo}">💬 Avisar al cliente que está listo</a>` : ''}
         ${c?.telefono ? `<a class="btn" href="tel:${esc(c.telefono.replace(/\s/g, ''))}">📞 Llamar</a>` : ''}
       </div>
       <div class="btns"><button class="btn sm" data-act="editarPedido" data-id="${p.id}">✏️ Cambiar fecha o nota</button><button class="btn sm danger" data-act="cancelarPedido" data-id="${p.id}">Cancelar pedido</button></div>`
-    : p.estado === 'entregado' ? `<div class="banner ok">📦 Entregado el ${new Date(p.entregadoTs).toLocaleDateString('es-CL')} a las ${M.hora(p.entregadoTs)} por ${esc(usuario(p.entregadoPor))}</div>`
-    : `<div class="banner warn">Cancelado${p.canceladoTs ? ' el ' + new Date(p.canceladoTs).toLocaleDateString('es-CL') : ''}${p.senaDevuelta ? ' · se devolvió la seña' : ''}</div>${can('admin') ? `<button class="btn block" data-act="pedidoPendiente" data-id="${p.id}">Reactivar pedido</button>` : ''}`}`;
+    : p.estado === 'entregado' ? `<div class="banner ${falta.length ? 'warn' : 'ok'}">${falta.length ? '💵 Pagado' : '📦 Entregado'} el ${new Date(p.entregadoTs).toLocaleDateString('es-CL')} a las ${M.hora(p.entregadoTs)} por ${esc(usuario(p.entregadoPor))}${falta.length ? '. Falta que retire lo de arriba.' : ''}</div>`
+    : `<div class="banner warn">Cancelado${p.canceladoTs ? ' el ' + new Date(p.canceladoTs).toLocaleDateString('es-CL') : ''}${p.senaDevuelta ? ' · se devolvió el abono' : ''}</div>${can('admin') ? `<button class="btn block" data-act="pedidoPendiente" data-id="${p.id}">Reactivar pedido</button>` : ''}`}`;
   return { title: 'Pedido', html };
 };
 ACT.pedidoListo = d => { const p = DB.get('pedidos', d.id); DB.put('pedidos', { ...p, estado: 'listo', listoTs: Date.now() }); render(); toast('Marcado como listo. Puedes avisarle al cliente.'); };
@@ -150,7 +166,7 @@ ACT.editarPedido = d => pedidoForm(DB.get('pedidos', d.id), true);
 ACT.agregarSena = d => {
   const p = DB.get('pedidos', d.id);
   const falta = totalDe(p) - senaDe(p);
-  openSheet('Agregar seña o abono', `
+  openSheet('Agregar abono', `
     <p style="margin-top:0">Falta pagar <b>${M.fmt$(falta)}</b></p>
     <label>¿Cuánto dejó?</label>${moneyInput('asM', '')}
     <div class="chips mt" id="asMe">${['efectivo', 'transferencia', 'tarjeta'].map((k, i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${k}">${M.PAGOS[k].icon} ${M.PAGOS[k].nombre}</button>`).join('')}</div>
@@ -163,7 +179,7 @@ ACT.agregarSena = d => {
       const medio = el.querySelector('#asMe .on').dataset.v;
       DB.put('pedidos', { ...p, senas: [...(p.senas || []), { ts: Date.now(), dia: M.hoy(), monto: m, medio, userId: state.user }] });
       AVISOS.sena(p, m, medio);
-      closeSheet(); render(); done('Seña guardada', M.fmt$(m));
+      closeSheet(); render(); done('Abono guardado', M.fmt$(m));
     }),
   });
 };
@@ -172,7 +188,7 @@ ACT.cancelarPedido = d => {
   const sena = senaDe(p);
   openSheet('¿Cancelar el pedido?', `
     <p style="margin-top:0">${esc(nomCli(p))} · ${M.fmt$(totalDe(p))}</p>
-    ${sena ? `<p>Dejó una seña de <b>${M.fmt$(sena)}</b>. ¿Qué pasa con esa plata?</p>
+    ${sena ? `<p>Dejó un abono de <b>${M.fmt$(sena)}</b>. ¿Qué pasa con esa plata?</p>
       <button class="btn block mb" id="cpDev">Se le devolvió (sale de la caja de hoy)</button>
       <button class="btn block mb" id="cpQueda">Se queda con nosotros</button>`
     : '<button class="btn danger block" id="cpQueda">Sí, cancelar</button>'}
@@ -180,7 +196,7 @@ ACT.cancelarPedido = d => {
     mount: el => {
       const cancelar = dev => {
         DB.put('pedidos', { ...p, estado: 'cancelado', canceladoTs: Date.now(), canceladoPor: state.user, senaDevuelta: dev });
-        if (dev) DB.put('salidas', { ts: Date.now(), dia: M.hoy(), motivo: 'otro', monto: sena, detalle: 'Devolución seña pedido ' + nomCli(p), userId: state.user });
+        if (dev) DB.put('salidas', { ts: Date.now(), dia: M.hoy(), motivo: 'otro', monto: sena, detalle: 'Devolución abono pedido ' + nomCli(p), userId: state.user });
         closeSheet(); render(); toast('Pedido cancelado');
       };
       el.querySelector('#cpDev')?.addEventListener('click', () => cancelar(true));
@@ -188,8 +204,48 @@ ACT.cancelarPedido = d => {
     },
   });
 };
+// Anotar un retiro parcial
+ACT.retiroPedido = d => retiroSheet(DB.get('pedidos', d.id));
+function retiroSheet(p, luego) {
+  const falta = faltaRetirar(p);
+  openSheet('¿Qué se lleva hoy?', `
+    <button class="btn ok block mb" id="rtTodo" style="min-height:60px">Se lleva todo lo que falta</button>
+    <p class="muted" style="margin:0 0 6px">O escribe cuánto se lleva de cada cosa:</p>
+    <ul class="list">${falta.map(x => `<li><div class="grow"><b>${esc(M.nombreProducto(x.l))}</b>${x.l.kind === 'madera' ? ` <span class="pill">${x.l.largo} m</span>` : ''}<div class="small muted">Faltan ${M.fmtN(x.falta)}</div></div><input id="rt${x.i}" inputmode="decimal" placeholder="0" style="width:74px;text-align:center"></li>`).join('')}</ul>
+    <button class="btn primary block mt" id="rtOk">Guardar</button>`, {
+    mount: el => {
+      const guardar = items => {
+        if (!items.length) return toast('Escribe cuánto se lleva');
+        const p2 = DB.get('pedidos', p.id);
+        DB.put('pedidos', { ...p2, retiros: [...(p2.retiros || []), { ts: Date.now(), userId: state.user, items }] });
+        const quedan = faltaRetirar(DB.get('pedidos', p.id)).length;
+        closeSheet();
+        if (luego) return luego();
+        render(); done('Retiro anotado', quedan ? 'Todavía le quedan cosas por retirar' : 'Ya se llevó todo');
+      };
+      el.querySelector('#rtTodo').addEventListener('click', () => guardar(falta.map(x => ({ i: x.i, cantidad: x.falta }))));
+      el.querySelector('#rtOk').addEventListener('click', () => {
+        const items = [];
+        for (const x of falta) { const n = num('rt' + x.i); if (n > 0) { if (n > x.falta) return toast(`De ${M.nombreProducto(x.l)} solo faltan ${M.fmtN(x.falta)}`); items.push({ i: x.i, cantidad: n }); } }
+        guardar(items);
+      });
+    },
+  });
+}
 ACT.entregarPedido = d => {
   const p = DB.get('pedidos', d.id);
+  // Si todavía no se anota ningún retiro, preguntar si se lo lleva todo o una parte
+  if (!p.retiros) {
+    return openSheet('¿Se lo lleva todo ahora?', `
+      <button class="btn ok block mb" data-act="entregarTodo" data-id="${p.id}" style="min-height:64px">Sí, se lleva todo</button>
+      <button class="btn block mb" data-act="entregarParte" data-id="${p.id}" style="min-height:64px">No, solo una parte (el resto lo retira después)</button>
+      <button class="btn ghost block" data-act="closeSheet">Volver</button>`);
+  }
+  cobrarPedido(p);
+};
+ACT.entregarTodo = d => { const p = DB.get('pedidos', d.id); DB.put('pedidos', { ...p, retiros: [{ ts: Date.now(), userId: state.user, items: p.items.map((l, i) => ({ i, cantidad: l.cantidad })) }] }); closeSheet(); cobrarPedido(DB.get('pedidos', d.id)); };
+ACT.entregarParte = d => retiroSheet(DB.get('pedidos', d.id), () => cobrarPedido(DB.get('pedidos', d.id)));
+function cobrarPedido(p) {
   state.cart = p.items.map(l => ({ ...l }));
   state.pedidoEntrega = p.id;
   state.armandoPedido = false;
