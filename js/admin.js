@@ -520,7 +520,7 @@ SCREENS.reportes = () => {
   const tCompras = compras.reduce((s, x) => s + x.monto, 0);
   const tSalGasto = salidas.filter(s => M.MOTIVOS_SALIDA[s.motivo]?.gasto).reduce((s, x) => s + x.monto, 0);
   const tRetiros = salidas.filter(s => !M.MOTIVOS_SALIDA[s.motivo]?.gasto).reduce((s, x) => s + x.monto, 0);
-  const porPago = {}; for (const v of ventas) porPago[v.pago] = (porPago[v.pago] || 0) + v.total;
+  const porPago = {}; for (const v of ventas) for (const x of M.partes(v)) porPago[x.medio] = (porPago[x.medio] || 0) + x.monto;
   const g = M.agrupar(ventas);
   const porVend = {}; for (const v of ventas) { porVend[v.userId] = porVend[v.userId] || { n: 0, t: 0 }; if (!v.devolucionDe) porVend[v.userId].n++; porVend[v.userId].t += v.total; }
   const porDia = {}; for (const v of ventas) porDia[v.dia] = (porDia[v.dia] || 0) + v.total;

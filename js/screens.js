@@ -61,7 +61,7 @@ SCREENS.cliente = ({ id }) => {
   if (!c) return { title: 'Cliente', html: '<div class="card">No encontrado.</div>' };
   const d = deudaVista(id);
   const mov = [
-    ...DB.all('ventas').filter(v => v.clienteId === id && v.pago === 'fiado' && !v.anulada).map(v => ({ ts: v.ts, tipo: 'v', v })),
+    ...DB.all('ventas').filter(v => v.clienteId === id && M.montoPago(v, 'fiado') && !v.anulada).map(v => ({ ts: v.ts, tipo: 'v', v })),
     ...DB.all('abonos').filter(a => a.clienteId === id).map(a => ({ ts: a.ts, tipo: 'a', a })),
   ].sort((x, y) => y.ts - x.ts);
   const tel = telWa(c.telefono);
@@ -82,7 +82,7 @@ SCREENS.cliente = ({ id }) => {
       </div>
     </div>
     <div class="card"><h2>Movimientos</h2><ul class="list">${mov.length ? mov.map(m => m.tipo === 'v'
-      ? `<li><div class="grow"><b>${M.esDev(m.v) ? 'Devolvió' : 'Llevó fiado'}</b> <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${esc(usuarioNombre(m.v.userId))}</span><div class="small">${m.v.items.map(it => esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })) + (it.kind === 'madera' ? ` (${it.largo} m)` : '')).join(', ')}</div></div><b class="${m.v.total < 0 ? 'ok' : 'warn'}">${m.v.total < 0 ? '' : '+'}${M.fmt$(m.v.total)}</b></li>`
+      ? `<li><div class="grow"><b>${M.esDev(m.v) ? 'Devolvió' : 'Llevó fiado'}</b> <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${esc(usuarioNombre(m.v.userId))}</span><div class="small">${m.v.items.map(it => esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })) + (it.kind === 'madera' ? ` (${it.largo} m)` : '')).join(', ')}</div></div>${m.v.pagos ? `<div class="small muted">Compra de ${M.fmt$(m.v.total)} · ${M.pagoTexto(m.v, false)}</div>` : ''}<b class="${M.montoPago(m.v, 'fiado') < 0 ? 'ok' : 'warn'}">${M.montoPago(m.v, 'fiado') < 0 ? '' : '+'}${M.fmt$(M.montoPago(m.v, 'fiado'))}</b></li>`
       : `<li><div class="grow"><b>Pagó</b> ${m.a.estado === 'pendiente' && can('pagos') ? '<span class="pill warn">por confirmar</span>' : m.a.estado === 'rechazado' ? '<span class="pill bad">rechazado</span>' : ''} <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${M.PAGOS[m.a.medio]?.nombre || ''} · ${esc(usuarioNombre(m.a.userId))}</span>${m.a.nota ? `<div class="small muted">${esc(m.a.nota)}</div>` : ''}</div><b class="ok" style="${m.a.estado === 'rechazado' ? 'text-decoration:line-through;opacity:.5' : ''}">−${M.fmt$(m.a.monto)}</b>${can('admin') ? `<button class="btn sm danger" data-act="borrarAbono" data-id="${m.a.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">Sin movimientos.</li>'}</ul></div>
     ${can('admin') && !mov.length ? `<button class="btn danger block" data-act="borrarCliente" data-id="${c.id}">Borrar cliente</button>` : ''}`;
   return { title: 'Cliente', html };
@@ -275,7 +275,7 @@ SCREENS.ventas = () => {
     <div class="card"><ul class="list">${vs.length ? vs.map(v => {
       const c = v.clienteId ? DB.get('clientes', v.clienteId) : null;
       const pills = (v.anulada ? `<span class="pill bad">borrada por ${esc(usuarioNombre(v.anuladaPor))}</span>` : '') + (M.esDev(v) ? '<span class="pill warn">devolución</span>' : '') + (admin && (v.cambios || []).length ? '<span class="pill">con cambios</span>' : '');
-      return `<li class="tap" data-act="verVenta" data-id="${v.id}" style="${v.anulada ? 'opacity:.5' : ''}"><div class="grow"><div><b>${M.hora(v.ts)}</b> · ${esc(usuarioNombre(v.userId))} ${pills}</div><div class="small">${v.items.map(it => (M.esDev(v) ? '' : '') + esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })) + (it.kind === 'madera' ? ` (${it.largo})` : '')).join(', ')}</div><div class="small muted">${M.PAGOS[v.pago].icon} ${M.PAGOS[v.pago].nombre}${c ? ' · ' + esc(c.nombre) : ''}</div></div><b style="${v.anulada ? 'text-decoration:line-through' : ''}">${M.fmt$(v.total)}</b></li>`;
+      return `<li class="tap" data-act="verVenta" data-id="${v.id}" style="${v.anulada ? 'opacity:.5' : ''}"><div class="grow"><div><b>${M.hora(v.ts)}</b> · ${esc(usuarioNombre(v.userId))} ${pills}</div><div class="small">${v.items.map(it => (M.esDev(v) ? '' : '') + esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })) + (it.kind === 'madera' ? ` (${it.largo})` : '')).join(', ')}</div><div class="small muted">${M.pagoTexto(v)}${c ? ' · ' + esc(c.nombre) : ''}</div></div><b style="${v.anulada ? 'text-decoration:line-through' : ''}">${M.fmt$(v.total)}</b></li>`;
     }).join('') : '<li class="muted">No hay ventas.</li>'}</ul></div>`;
   return {
     title: 'Ventas del día', html,
@@ -296,7 +296,8 @@ function recalcular(v, items) {
   const bruto = neto + iva;
   const descuento = Math.min(Math.max(bruto, 0), v.descuento || 0);
   const sena = Math.min(Math.max(bruto - descuento, 0), v.sena || 0);
-  return { items, neto, iva, bruto, descuento, sena, total: bruto - descuento - sena };
+  const total = bruto - descuento - sena;
+  return { items, neto, iva, bruto, descuento, sena, total, ...(v.pagos ? { pagos: M.escalarPagos(v.pagos, total) } : {}) };
 }
 
 ACT.verVenta = d => {
@@ -314,7 +315,7 @@ ACT.verVenta = d => {
     ${v.iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>${v.iva > 0 ? '+' : ''}${M.fmt$(v.iva)}</b></div>` : ''}
     ${v.descuento ? `<div class="row small"><span class="grow">Descuento</span><b class="ok">−${M.fmt$(v.descuento)}</b></div>` : ''}
     ${v.sena ? `<div class="row small"><span class="grow">Seña ya pagada</span><b>−${M.fmt$(v.sena)}</b></div>` : ''}
-    <div class="total-line"><span>${M.PAGOS[v.pago].icon} ${M.PAGOS[v.pago].nombre}${c ? ' · ' + esc(c.nombre) : ''}</span><b>${M.fmt$(v.total)}</b></div>
+    <div class="total-line"><span>${M.pagoTexto(v)}${c ? ' · ' + esc(c.nombre) : ''}</span><b>${M.fmt$(v.total)}</b></div>
     ${v.anulada ? `<div class="banner warn">Borrada por ${esc(usuarioNombre(v.anuladaPor))}${v.anuladaTs ? ' · ' + new Date(v.anuladaTs).toLocaleDateString('es-CL') + ' ' + M.hora(v.anuladaTs) : ''}</div>` : ''}
     ${hist.length ? `<h3 class="mt" style="margin-bottom:4px">Historial</h3><ul class="list small">${hist.sort((a, b) => a.ts - b.ts).map(h => `<li><div class="grow">${esc(h.que)}<div class="muted">${esc(usuarioNombre(h.userId))} · ${new Date(h.ts).toLocaleDateString('es-CL')} ${M.hora(h.ts)}</div></div></li>`).join('')}</ul>` : ''}
     ${ed && !dev ? `<div class="btns mt">
@@ -342,17 +343,17 @@ ACT.anularVenta = d => {
 
 ACT.ventaPago = d => {
   const v = DB.get('ventas', d.id);
-  openSheet('¿Cómo se pagó?', `<div class="pay">${Object.entries(M.PAGOS).map(([k, p]) => `<button class="${k}" data-act="ventaPagoSet" data-id="${v.id}" data-p="${k}" style="${k === v.pago ? 'outline:4px solid #e2a72e' : ''}">${p.icon} ${p.nombre}</button>`).join('')}</div>`);
+  openSheet('¿Cómo se pagó?', `<div class="pay">${Object.entries(M.PAGOS).map(([k, p]) => `<button class="${k}" data-act="ventaPagoSet" data-id="${v.id}" data-p="${k}" style="${!v.pagos && k === v.pago ? 'outline:4px solid #e2a72e' : ''}">${p.icon} ${p.nombre}</button>`).join('')}</div>`);
 };
 ACT.ventaPagoSet = d => {
   const v = DB.get('ventas', d.id);
-  if (d.p === v.pago) return closeSheet();
+  if (!v.pagos && d.p === v.pago) return closeSheet();
   const aplicar = clienteId => {
     const cli = clienteId !== undefined ? clienteId : v.clienteId;
-    const que = `Cambió el pago de ${M.PAGOS[v.pago].nombre} a ${M.PAGOS[d.p].nombre}${d.p === 'fiado' && cli ? ' (' + (DB.get('clientes', cli)?.nombre || '') + ')' : ''}`;
-    registrarCambio(v, que, { pago: d.p, clienteId: d.p === 'fiado' || v.pedidoId ? cli : null });
+    const que = `Cambió el pago de ${M.pagoTexto(v, false)} a ${M.PAGOS[d.p].nombre}${d.p === 'fiado' && cli ? ' (' + (DB.get('clientes', cli)?.nombre || '') + ')' : ''}`;
+    registrarCambio(v, que, { pago: d.p, pagos: undefined, clienteId: d.p === 'fiado' || v.pedidoId ? cli : null });
     // Las devoluciones de esta venta siguen el mismo medio de pago
-    for (const x of DB.all('ventas')) if (x.devolucionDe === v.id) DB.put('ventas', { ...x, pago: d.p, clienteId: d.p === 'fiado' ? cli : x.clienteId });
+    for (const x of DB.all('ventas')) if (x.devolucionDe === v.id) DB.put('ventas', { ...x, pago: d.p, pagos: undefined, clienteId: d.p === 'fiado' ? cli : x.clienteId });
     closeSheet(); render(); toast('Pago cambiado a ' + M.PAGOS[d.p].nombre);
   };
   if (d.p === 'fiado') return elegirCliente(id => aplicar(id), '¿A quién se le fió?', false);
@@ -401,7 +402,7 @@ ACT.ventaDevolver = d => {
     <p class="muted" style="margin-top:0">¿Cuánto devuelve de cada cosa?</p>
     <ul class="list">${v.items.map((it, i) => max[i] ? `<li><div class="grow"><b>${esc(M.nombreProducto(it))}</b>${it.kind === 'madera' ? ` <span class="pill">${it.largo} m</span>` : ''}<div class="muted small">Llevó ${M.fmtN(it.cantidad)}${ya[i] ? `, ya devolvió ${M.fmtN(ya[i])}` : ''} · ${M.fmt$(it.precio)} c/u</div></div>
       <input id="dv${i}" type="text" inputmode="decimal" value="0" style="width:70px;text-align:center"><button class="btn sm" data-act="dvTodo" data-i="${i}" data-n="${max[i]}">Todo</button></li>` : '').join('')}</ul>
-    <div class="total-line"><span>${v.pago === 'fiado' ? 'Se le descuenta de la deuda' : `Se le devuelve (${M.PAGOS[v.pago].nombre})`}</span><b id="dvTot">$0</b></div>
+    <div class="total-line"><span>${v.pagos ? 'Se devuelve' : v.pago === 'fiado' ? 'Se le descuenta de la deuda' : `Se le devuelve (${M.PAGOS[v.pago].nombre})`}</span><b id="dvTot">$0</b></div>
     <button class="btn primary block" id="dvOk">Guardar devolución</button>`, {
     mount: el => {
       const lineas = () => v.items.map((it, i) => {
@@ -415,11 +416,11 @@ ACT.ventaDevolver = d => {
       el.querySelector('#dvOk').addEventListener('click', () => {
         const r = calc();
         if (!r.its.length) return toast('Escribe cuánto devuelve');
-        DB.put('ventas', { ts: Date.now(), dia: M.hoy(), userId: state.user, items: r.its, neto: r.neto, iva: r.iva, bruto: r.total, sena: 0, total: r.total, pago: v.pago, clienteId: v.clienteId, devolucionDe: v.id });
+        DB.put('ventas', { ts: Date.now(), dia: M.hoy(), userId: state.user, items: r.its, neto: r.neto, iva: r.iva, bruto: r.total, sena: 0, total: r.total, pago: v.pago, ...(v.pagos ? { pagos: M.escalarPagos(v.pagos, r.total) } : {}), clienteId: v.clienteId, devolucionDe: v.id });
         const que = `Devolución: ${r.its.map(x => M.nombreLinea({ ...x, cantidad: -x.cantidad })).join(', ')} (${M.fmt$(-r.total)})`;
         registrarCambio(v, que);
         closeSheet(); render();
-        done('Devolución guardada', v.pago === 'fiado' ? `Se le bajó ${M.fmt$(-r.total)} de la deuda` : v.pago === 'efectivo' ? `Entrega ${M.fmt$(-r.total)} en efectivo` : `Devolver ${M.fmt$(-r.total)} por ${M.PAGOS[v.pago].nombre.toLowerCase()}`);
+        done('Devolución guardada', v.pagos ? M.partes({ pagos: M.escalarPagos(v.pagos, -r.total) }).map(x => (x.medio === 'fiado' ? 'Baja deuda ' : 'Devolver ' + M.PAGOS[x.medio].nombre.toLowerCase() + ' ') + M.fmt$(x.monto)).join(' · ') : v.pago === 'fiado' ? `Se le bajó ${M.fmt$(-r.total)} de la deuda` : v.pago === 'efectivo' ? `Entrega ${M.fmt$(-r.total)} en efectivo` : `Devolver ${M.fmt$(-r.total)} por ${M.PAGOS[v.pago].nombre.toLowerCase()}`);
       });
     },
   });

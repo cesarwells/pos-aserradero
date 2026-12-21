@@ -23,6 +23,22 @@ export const UNIDADES = { unidad: ['unidad', 'unidades'], palada: ['palada', 'pa
 export const ROLES = { admin: 'Administrador', encargado: 'Encargado', vendedor: 'Vendedor' };
 
 export const fmt$ = v => { const n = Math.round(Number(v) || 0); return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-CL'); };
+// Pago dividido: v.pagos = { efectivo: 50000, tarjeta: 40000, fiado: 10000 } (v.pago = 'mixto')
+export function partes(v) { return v.pagos ? Object.entries(v.pagos).filter(([, m]) => m).map(([medio, monto]) => ({ medio, monto })) : [{ medio: v.pago, monto: v.total }]; }
+export const montoPago = (v, medio) => partes(v).filter(x => x.medio === medio).reduce((s, x) => s + x.monto, 0);
+export function pagoTexto(v, icono = true) {
+  const ps = partes(v);
+  if (ps.length === 1) return (icono ? PAGOS[ps[0].medio].icon + ' ' : '') + PAGOS[ps[0].medio].nombre;
+  return ps.map(x => `${PAGOS[x.medio].nombre} ${fmt$(x.monto)}`).join(' + ');
+}
+// Reparte un total nuevo en la misma proporción que el pago original
+export function escalarPagos(pagos, total) {
+  const ks = Object.keys(pagos).filter(k => pagos[k]);
+  const suma = ks.reduce((s, k) => s + pagos[k], 0) || 1;
+  const out = {}; let acc = 0;
+  ks.forEach((k, i) => { out[k] = i === ks.length - 1 ? total - acc : Math.round(pagos[k] * total / suma); acc += out[k]; });
+  return out;
+}
 // Devoluciones: se guardan como una venta en negativo, ligada a la original
 export const esDev = v => !!v.devolucionDe;
 export const nVentas = vs => vs.filter(v => !v.devolucionDe).length;
@@ -87,7 +103,7 @@ export function lineaDesdeProducto(p, cantidad, precio, despacho = 0) {
 // ---- Clientes / fiado ----
 export function deudaCliente(clienteId) {
   let deuda = 0, pendiente = 0;
-  for (const v of DB.all('ventas')) if (!v.anulada && v.pago === 'fiado' && v.clienteId === clienteId) deuda += v.total;
+  for (const v of DB.all('ventas')) if (!v.anulada && v.clienteId === clienteId) deuda += montoPago(v, 'fiado');
   for (const a of DB.all('abonos')) {
     if (a.clienteId !== clienteId || a.estado === 'rechazado') continue;
     if (a.estado === 'confirmado') deuda -= a.monto; else pendiente += a.monto;
@@ -108,7 +124,7 @@ export function datosDia(dia) {
   const caja = DB.get('cajas', dia);
   const porPago = { efectivo: 0, transferencia: 0, tarjeta: 0, fiado: 0 };
   let total = 0;
-  for (const v of ventas) { porPago[v.pago] = (porPago[v.pago] || 0) + v.total; total += v.total; }
+  for (const v of ventas) { for (const x of partes(v)) porPago[x.medio] = (porPago[x.medio] || 0) + x.monto; total += v.total; }
   const abonoEf = abonos.filter(a => a.medio === 'efectivo').reduce((s, a) => s + a.monto, 0);
   const abonoOtros = abonos.filter(a => a.medio !== 'efectivo').reduce((s, a) => s + a.monto, 0);
   const totalSalidas = salidas.reduce((s, x) => s + x.monto, 0);
@@ -202,11 +218,11 @@ export function informeTexto(dia) {
     L.push('');
   }
 
-  const fiados = d.ventas.filter(v => v.pago === 'fiado');
+  const fiados = d.ventas.filter(v => montoPago(v, 'fiado'));
   if (fiados.length) {
     L.push('*Fiado hoy*');
     const porCli = {};
-    for (const v of fiados) porCli[v.clienteId] = (porCli[v.clienteId] || 0) + v.total;
+    for (const v of fiados) porCli[v.clienteId] = (porCli[v.clienteId] || 0) + montoPago(v, 'fiado');
     for (const [cid, m] of Object.entries(porCli)) { const c = DB.get('clientes', cid); L.push(`• ${c ? c.nombre : 'Cliente'}: ${fmt$(m)}`); }
     L.push('');
   }

@@ -93,10 +93,11 @@ const lineasItems = items => items.map(it => '• ' + M.nombreLinea(it) + (it.ki
 
 export const AVISOS = {
   ventaCambio(v, que) {
-    avisar(`Cambio en una venta: ${que.split(':')[0].split(' (')[0]}`, [que, '', `Venta de las ${M.hora(v.ts)} del ${new Date(v.ts).toLocaleDateString('es-CL')}, la hizo ${DB.get('usuarios', v.userId)?.nombre || ''}.`, ...lineasItems(v.items.map(it => ({ ...it, cantidad: Math.abs(it.cantidad) }))), `Total: ${M.fmt$(v.total)} (${M.PAGOS[v.pago]?.nombre})`]);
+    avisar(`Cambio en una venta: ${que.split(':')[0].split(' (')[0]}`, [que, '', `Venta de las ${M.hora(v.ts)} del ${new Date(v.ts).toLocaleDateString('es-CL')}, la hizo ${DB.get('usuarios', v.userId)?.nombre || ''}.`, ...lineasItems(v.items.map(it => ({ ...it, cantidad: Math.abs(it.cantidad) }))), `Total: ${M.fmt$(v.total)} (${M.pagoTexto(v, false)})`]);
   },
   fiado(v) {
-    avisar(`Fiado: ${cli(v.clienteId)} ${M.fmt$(v.total)}`, [`Se le fió a ${cli(v.clienteId)} por ${M.fmt$(v.total)}.`, '', ...lineasItems(v.items), '', `Ahora debe en total: ${M.fmt$(Math.max(0, M.deudaCliente(v.clienteId).deuda))}`]);
+    const f = M.montoPago(v, 'fiado');
+    avisar(`Fiado: ${cli(v.clienteId)} ${M.fmt$(f)}`, [`Se le fió a ${cli(v.clienteId)} por ${M.fmt$(f)}.`, f !== v.total ? `Compra de ${M.fmt$(v.total)}: ${M.pagoTexto(v, false)}.` : '', '', ...lineasItems(v.items), '', `Ahora debe en total: ${M.fmt$(Math.max(0, M.deudaCliente(v.clienteId).deuda))}`]);
   },
   pedido(p) {
     const total = p.items.reduce((s, l) => s + l.total, 0);
@@ -104,7 +105,7 @@ export const AVISOS = {
     avisar(`Pedido nuevo: ${cli(p.clienteId)} ${M.fmt$(total)}`, [`Pedido de ${cli(p.clienteId)} para el ${p.entrega ? M.fechaLarga(p.entrega) : '(sin fecha)'}.`, '', ...lineasItems(p.items), '', `Total: ${M.fmt$(total)}`, sena ? `Seña: ${M.fmt$(sena)}` : 'Sin seña', p.nota ? `Nota: ${p.nota}` : ''].filter(x => x !== ''));
   },
   pedidoEntregado(p, v) {
-    avisar(`Pedido entregado: ${cli(p.clienteId)}`, [`Se entregó el pedido de ${cli(p.clienteId)}.`, `Cobrado al entregar: ${M.fmt$(v.total)} (${M.PAGOS[v.pago]?.nombre})`]);
+    avisar(`Pedido entregado: ${cli(p.clienteId)}`, [`Se entregó el pedido de ${cli(p.clienteId)}.`, `Cobrado al entregar: ${M.fmt$(v.total)} (${M.pagoTexto(v, false)})`]);
   },
   sena(p, monto, medio) {
     avisar(`Seña de pedido: ${cli(p.clienteId)} ${M.fmt$(monto)}`, [`${cli(p.clienteId)} dejó ${M.fmt$(monto)} de seña (${M.PAGOS[medio]?.nombre}).`]);
