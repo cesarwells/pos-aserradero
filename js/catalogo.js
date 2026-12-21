@@ -22,6 +22,17 @@ for (const L of ['4,10', '5,10']) {
   for (let g = 3; g <= 10; g++) for (let a = g; a <= 10; a++) CATALOGO.push({ tipo: 'palo', grosor: g, ancho: a, largo: L, calidad: '' });
 }
 
+// Productos sin medida (precio 0 = se escribe al vender)
+export const OTROS = [
+  { nombre: 'Aserrín', icono: 'aserrin', unidad: 'palada', precio: 10000 },
+  { nombre: 'Aserrín', icono: 'saco', unidad: 'saco', precio: 500 },
+  { nombre: 'Aserrín', icono: 'aserrin', unidad: 'lote', precio: 0 },
+  { nombre: 'Lampazo', icono: 'lampazo', unidad: 'lote', precio: 0, despacho: true },
+  { nombre: 'Charlata', icono: 'charlata', unidad: 'unidad', precio: 0 },
+  { nombre: 'Cantonera', icono: 'cantonera', unidad: 'unidad', precio: 0 },
+];
+const keyOtro = p => (p.nombre + '|' + p.unidad).toLowerCase();
+
 // Los más vendidos (pantalla principal)
 const DESTACADOS = ['tabla|1|4|3,20|', 'tapa|1|4|3,20|primera', 'tapa|1|4|3,20|segunda', 'palo|2|3|3,20|', 'palo|2|4|3,20|'];
 const key = p => [p.tipo, p.grosor, p.ancho, p.largo, p.calidad || ''].join('|');
@@ -45,6 +56,12 @@ export function cargarCatalogo() {
     const d = DESTACADOS.indexOf(k);
     DB.put('productos', { kind: 'madera', ...c, precio: c.precio || precioPieza(c.grosor, c.ancho, c.largo), activo: true, destacado: d >= 0, orden: d >= 0 ? d + 1 : 100 + i });
     n++;
+  });
+  const otros = DB.all('productos').filter(p => p.kind !== 'madera');
+  OTROS.forEach((o, i) => {
+    const ya = otros.find(p => keyOtro(p) === keyOtro(o));
+    if (!ya) { DB.put('productos', { kind: 'otro', ...o, activo: true, orden: i + 1 }); n++; }
+    else if (!ya.precio && o.precio) DB.put('productos', { ...ya, precio: o.precio });
   });
   return n;
 }
