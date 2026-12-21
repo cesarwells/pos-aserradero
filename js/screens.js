@@ -2,7 +2,7 @@
 import * as DB from './db.js';
 import * as M from './model.js';
 import { state, SCREENS, ACT, esc, val, num, me, can, toast, done, openSheet, closeSheet, go, render, moneyInput, avatar, confirmSheet, copy } from './ui.js';
-import { clienteForm, elegirCliente } from './app.js';
+import { clienteForm, elegirCliente, descuentoSheet } from './app.js';
 import { AVISOS } from './notify.js';
 
 const usuarioNombre = id => DB.get('usuarios', id)?.nombre || (DB.all('usuarios', true).find(u => u.id === id)?.nombre) || '¿?';
@@ -294,8 +294,9 @@ function recalcular(v, items) {
   const neto = items.reduce((s, it) => s + it.total, 0);
   const iva = v.iva ? Math.round(neto * 0.19) : 0;
   const bruto = neto + iva;
-  const sena = Math.min(Math.max(bruto, 0), v.sena || 0);
-  return { items, neto, iva, bruto, sena, total: bruto - sena };
+  const descuento = Math.min(Math.max(bruto, 0), v.descuento || 0);
+  const sena = Math.min(Math.max(bruto - descuento, 0), v.sena || 0);
+  return { items, neto, iva, bruto, descuento, sena, total: bruto - descuento - sena };
 }
 
 ACT.verVenta = d => {
@@ -311,6 +312,7 @@ ACT.verVenta = d => {
     <p class="muted" style="margin-top:0">${new Date(v.ts).toLocaleDateString('es-CL')} · ${dev ? 'la hizo' : 'vendió'} ${esc(usuarioNombre(v.userId))}${orig ? ` · de la venta de las ${M.hora(orig.ts)}${orig.dia !== v.dia ? ' del ' + new Date(orig.ts).toLocaleDateString('es-CL') : ''}` : ''}</p>
     <ul class="list">${v.items.map((it, i) => `<li><div class="grow"><b>${esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) }))}</b>${it.kind === 'madera' ? ` <span class="pill">${it.largo} m</span>` : ''}<div class="muted small">${M.fmt$(it.precio)} c/u${it.despacho ? ' + despacho ' + M.fmt$(it.despacho) : ''}${ya[i] ? ` · <b class="warn">devolvió ${M.fmtN(ya[i])}</b>` : ''}</div></div><b>${M.fmt$(it.total)}</b></li>`).join('')}</ul>
     ${v.iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>${v.iva > 0 ? '+' : ''}${M.fmt$(v.iva)}</b></div>` : ''}
+    ${v.descuento ? `<div class="row small"><span class="grow">Descuento</span><b class="ok">−${M.fmt$(v.descuento)}</b></div>` : ''}
     ${v.sena ? `<div class="row small"><span class="grow">Seña ya pagada</span><b>−${M.fmt$(v.sena)}</b></div>` : ''}
     <div class="total-line"><span>${M.PAGOS[v.pago].icon} ${M.PAGOS[v.pago].nombre}${c ? ' · ' + esc(c.nombre) : ''}</span><b>${M.fmt$(v.total)}</b></div>
     ${v.anulada ? `<div class="banner warn">Borrada por ${esc(usuarioNombre(v.anuladaPor))}${v.anuladaTs ? ' · ' + new Date(v.anuladaTs).toLocaleDateString('es-CL') + ' ' + M.hora(v.anuladaTs) : ''}</div>` : ''}
@@ -319,7 +321,10 @@ ACT.verVenta = d => {
       <button class="btn" data-act="ventaPago" data-id="${v.id}">💳 Cambiar pago</button>
       <button class="btn" data-act="ventaPrecios" data-id="${v.id}">✏️ Cambiar precios</button>
     </div>
-    ${hayDevolver ? `<button class="btn block mt" data-act="ventaDevolver" data-id="${v.id}">↩️ Devolución</button>` : ''}` : ''}
+    <div class="btns mt">
+      <button class="btn" data-act="ventaDescuento" data-id="${v.id}">💲 ${v.descuento ? 'Cambiar descuento' : 'Descuento'}</button>
+      ${hayDevolver ? `<button class="btn" data-act="ventaDevolver" data-id="${v.id}">↩️ Devolución</button>` : ''}
+    </div>` : ''}
     ${ed ? `<button class="btn danger block mt" data-act="anularVenta" data-id="${v.id}">Borrar ${dev ? 'esta devolución' : 'esta venta'}</button>` : ''}`);
 };
 
@@ -373,6 +378,18 @@ ACT.ventaPrecios = d => {
         closeSheet(); render(); toast('Precios cambiados');
       });
     },
+  });
+};
+
+ACT.ventaDescuento = d => {
+  const v = DB.get('ventas', d.id);
+  const bruto = v.bruto != null ? v.bruto : v.total + (v.descuento || 0) + (v.sena || 0);
+  descuentoSheet(bruto, v.descuento || 0, desc => {
+    const v2 = DB.get('ventas', d.id);
+    if (desc === (v2.descuento || 0)) return closeSheet();
+    const r = recalcular({ ...v2, descuento: desc }, v2.items);
+    registrarCambio(v2, desc ? `Descuento de ${M.fmt$(desc)}: total ${M.fmt$(v2.total)} → ${M.fmt$(r.total)}` : `Quitó el descuento: total ${M.fmt$(v2.total)} → ${M.fmt$(r.total)}`, r);
+    closeSheet(); render(); toast(desc ? 'Descuento hecho' : 'Descuento quitado');
   });
 };
 

@@ -198,7 +198,7 @@ function login(id) {
   render();
 }
 ACT.logout = () => {
-  state.user = null; state.cart = [];
+  state.user = null; state.cart = []; state.descuento = 0;
   localStorage.removeItem(LS_USER);
   closeSheet(); render();
 };
@@ -320,8 +320,8 @@ SCREENS.vender = () => {
   const total = state.cart.reduce((s, l) => s + l.total, 0);
   return {
     title: 'Vender',
-    html: banners() + (prods.length && state.venderTab !== 'top' ? `<div class="seg">${tabsV.map(([k, n]) => `<button class="${state.venderTab === k ? 'on' : ''}" data-act="vTab" data-v="${k}">${n}</button>`).join('')}</div>` : '') + body,
-    after: nItems ? `<div class="cartbar"><button class="grow" style="color:#fff;text-align:left" data-act="verCarro"><div class="small" style="opacity:.8">🛒 ${nItems} ${nItems === 1 ? 'producto' : 'productos'} · ver</div><div class="t">${M.fmt$(total)}</div></button>${state.armandoPedido ? '<button class="btn primary" data-act="comoPedido">📋 Guardar pedido</button>' : '<button class="btn ok" data-act="cobrar">Cobrar ›</button>'}</div>` : '',
+    html: banners() + franjaEspera() + (prods.length && state.venderTab !== 'top' ? `<div class="seg">${tabsV.map(([k, n]) => `<button class="${state.venderTab === k ? 'on' : ''}" data-act="vTab" data-v="${k}">${n}</button>`).join('')}</div>` : '') + body,
+    after: nItems ? `<div class="cartbar"><button class="grow" style="color:#fff;text-align:left" data-act="verCarro"><div class="small" style="opacity:.8">🛒 ${nItems} ${nItems === 1 ? 'producto' : 'productos'} · ver</div><div class="t">${M.fmt$(total)}</div></button>${state.armandoPedido || state.pedidoEntrega ? '' : '<button class="btn" data-act="enEspera" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.35)">⏸ Espera</button>'}${state.armandoPedido ? '<button class="btn primary" data-act="comoPedido">📋 Guardar pedido</button>' : '<button class="btn ok" data-act="cobrar">Cobrar ›</button>'}</div>` : '',
     mount: () => {
       const q = document.getElementById('qBuscar');
       if (q) {
@@ -424,29 +424,68 @@ ACT.toggleAcabando = d => {
 };
 
 // Carro
+// ---------- Ventas en espera (se guardan en este celular) ----------
+const LS_ESPERA = 'pos_aserradero_espera_v1';
+const esperas = () => { try { return JSON.parse(localStorage.getItem(LS_ESPERA) || '[]'); } catch { return []; } };
+const guardarEsperas = l => localStorage.setItem(LS_ESPERA, JSON.stringify(l));
+function franjaEspera() {
+  const l = esperas();
+  const hechas = DB.all('ventas').filter(v => v.dia === M.hoy() && !v.anulada).length;
+  if (!l.length && !hechas) return '';
+  return `<div class="espera">${l.length ? '<span class="lbl">⏸ En espera</span>' + l.map(e => `<button data-act="retomar" data-id="${e.id}"><b>${esc(e.nombre || M.hora(e.ts))}</b> ${M.fmt$(e.cart.reduce((s, x) => s + x.total, 0))}</button>`).join('') : ''}${hechas ? `<button class="ver" data-act="go" data-to="ventas">🧾 Ventas de hoy (${hechas}) ›</button>` : ''}</div>`;
+}
+function ponerEnEspera(nombre) {
+  const l = esperas();
+  l.push({ id: 'e' + Date.now(), ts: Date.now(), nombre: nombre || '', userId: state.user, cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0 });
+  guardarEsperas(l);
+  state.cart = []; state.conIva = false; state.descuento = 0;
+}
+ACT.enEspera = () => {
+  openSheet('Dejar en espera', `<p class="muted" style="margin-top:0">La venta queda guardada arriba para terminarla después.</p>
+    <label>¿De quién es? <small>(opcional)</small></label><input id="esN" placeholder="Ej: Don Juan, camioneta roja" autocomplete="off">
+    <button class="btn primary block mt" id="esOk2">⏸ Dejar en espera</button>`, {
+    focus: 'esN',
+    mount: el => el.querySelector('#esOk2').addEventListener('click', () => { ponerEnEspera(val('esN').trim()); closeSheet(); render(); toast('Venta en espera'); }),
+  });
+};
+ACT.retomar = d => {
+  const l = esperas(); const e = l.find(x => x.id === d.id); if (!e) return render();
+  const resto = l.filter(x => x.id !== d.id);
+  guardarEsperas(resto);
+  if (state.cart.length) { ponerEnEspera(''); toast('La venta que tenías quedó en espera'); }
+  state.cart = e.cart; state.conIva = e.conIva; state.descuento = e.descuento;
+  render(); ACT.verCarro();
+};
+
 ACT.verCarro = () => {
   const total = state.cart.reduce((s, l) => s + l.total, 0);
   openSheet('Lo que lleva', `<ul class="list">${state.cart.map((l, i) => `<li><div class="grow"><b>${esc(M.nombreLinea(l))}</b>${l.kind === 'madera' ? ` <span class="pill">${l.largo} m</span>` : ''}<div class="muted small">${M.fmt$(l.precio)} c/u${l.despacho ? ' + despacho ' + M.fmt$(l.despacho) : ''}</div></div><b>${M.fmt$(l.total)}</b><button class="btn sm danger" data-act="quitarLinea" data-i="${i}" aria-label="Quitar">✕</button></li>`).join('')}</ul>
     <div class="total-line"><span>Total</span><b>${M.fmt$(total)}</b></div>
-    <div class="btns"><button class="btn danger" data-act="vaciarCarro">Borrar todo</button><button class="btn ok" data-act="cobrar" style="flex:1.5">Cobrar ›</button></div>`);
+    <div class="btns"><button class="btn danger" data-act="vaciarCarro">Borrar todo</button>${state.armandoPedido || state.pedidoEntrega ? '' : '<button class="btn" data-act="enEspera">⏸ En espera</button>'}<button class="btn ok" data-act="cobrar" style="flex:1.5">Cobrar ›</button></div>`);
 };
 ACT.quitarLinea = d => { state.cart.splice(Number(d.i), 1); render(); if (state.cart.length) ACT.verCarro(); else closeSheet(); };
-ACT.vaciarCarro = () => { state.cart = []; closeSheet(); render(); };
+ACT.vaciarCarro = () => { state.cart = []; state.descuento = 0; closeSheet(); render(); };
 
 // Cobro
 function cobrar() {
   if (!state.cart.length) return;
   const neto = state.cart.reduce((s, l) => s + l.total, 0);
   const iva = state.conIva ? Math.round(neto * 0.19) : 0;
-  const total = neto + iva;
+  const bruto = neto + iva;
+  const desc = Math.min(state.descuento || 0, bruto);
+  const total = bruto - desc;
   const pe = state.pedidoEntrega ? DB.get('pedidos', state.pedidoEntrega) : null;
   const sena = pe ? senaDe(pe) : 0;
   const resto = Math.max(0, total - sena);
   openSheet(pe && !resto ? 'Entregar pedido' : '¿Cómo pagó?', `
     <div class="card" style="padding:12px 14px">${state.cart.map(l => `<div class="row small"><span class="grow">${esc(M.nombreLinea(l))}${l.kind === 'madera' ? ` · ${l.largo} m` : ''}</span><b>${M.fmt$(l.total)}</b></div>`).join('')}
     ${iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>+${M.fmt$(iva)}</b></div>` : ''}
+    ${desc ? `<div class="row small ok"><span class="grow">Descuento</span><b>−${M.fmt$(desc)}</b></div>` : ''}
     ${sena ? `<div class="row small ok"><span class="grow">Seña ya pagada</span><b>−${M.fmt$(sena)}</b></div>` : ''}</div>
-    <button class="btn block sm ${state.conIva ? 'primary' : ''}" data-act="toggleIva" style="margin-top:-4px">${state.conIva ? '✔ Con IVA (19%) · tocar para quitar' : '＋ Agregar IVA (19%)'}</button>
+    <div class="btns" style="margin-top:-4px">
+      <button class="btn sm ${state.conIva ? 'primary' : ''}" data-act="toggleIva" style="flex:1">${state.conIva ? '✔ Con IVA · quitar' : '＋ Agregar IVA (19%)'}</button>
+      <button class="btn sm ${desc ? 'primary' : ''}" data-act="descuento" style="flex:1">${desc ? '✔ Descuento ' + M.fmt$(desc) : '💲 Hacer descuento'}</button>
+    </div>
     <div class="total-line"><span>${sena ? 'Falta pagar' : 'Total a pagar'}</span><b>${M.fmt$(resto)}</b></div>
     ${pe && !resto ? '<button class="btn ok block" data-act="pagar" data-m="efectivo" style="min-height:80px;font-size:1.3rem">✅ Ya está pagado · Entregar</button>'
     : `<div class="paygrid">${Object.entries(M.PAGOS).map(([k, x]) => `<button class="paybtn" style="background:${x.color}" data-act="pagar" data-m="${k}"><span class="e">${x.icon}</span>${x.nombre}</button>`).join('')}</div>`}
@@ -454,6 +493,38 @@ function cobrar() {
 }
 ACT.comoPedido = () => pedidoDesdeCarro();
 ACT.toggleIva = () => { state.conIva = !state.conIva; cobrar(); };
+ACT.descuento = () => {
+  const neto = state.cart.reduce((s, l) => s + l.total, 0);
+  const bruto = neto + (state.conIva ? Math.round(neto * 0.19) : 0);
+  descuentoSheet(bruto, state.descuento || 0, d => { state.descuento = d; cobrar(); }, cobrar);
+};
+// Hoja para dejar una venta en otro valor: se escribe el total final
+export function descuentoSheet(bruto, actual, onOk, onCancel) {
+  const final = bruto - actual;
+  openSheet('Descuento', `
+    <div class="row"><span class="grow muted">Precio normal</span><b>${M.fmt$(bruto)}</b></div>
+    <label class="mt" style="font-size:1.1rem">¿En cuánto se lo dejas?</label>
+    ${moneyInput('dsF', final)}
+    <div class="quick">${[5, 10, 15].map(p => `<button data-act="dsPct" data-v="${Math.round(bruto * (1 - p / 100) / 100) * 100}">−${p}%</button>`).join('')}<button data-act="dsPct" data-v="${Math.floor(bruto / 1000) * 1000}">Redondear</button></div>
+    <div class="total-line"><span>Descuento</span><b id="dsD" class="ok">${M.fmt$(actual)}</b></div>
+    <div class="btns">${actual ? '<button class="btn" data-act="dsQuitar" style="flex:1">Sin descuento</button>' : ''}<button class="btn primary" id="dsOk" style="flex:1.4">Listo</button></div>`, {
+    focus: 'dsF',
+    mount: el => {
+      state._dsOk = onOk; state._dsBruto = bruto;
+      const upd = () => { const f = num('dsF'); el.querySelector('#dsD').textContent = M.fmt$(isNaN(f) ? 0 : Math.max(0, bruto - f)); };
+      state._dsUpd = upd;
+      el.addEventListener('input', upd);
+      el.querySelector('#dsOk').addEventListener('click', () => {
+        const f = num('dsF');
+        if (isNaN(f) || f < 0) return toast('Escribe en cuánto se lo dejas');
+        if (f > bruto) return toast('Eso es más que el precio normal');
+        onOk(bruto - f);
+      });
+    },
+  });
+}
+ACT.dsPct = d => { const i = document.getElementById('dsF'); i.value = Number(d.v).toLocaleString('es-CL'); state._dsUpd(); };
+ACT.dsQuitar = () => state._dsOk(0);
 ACT.cancelEntrega = () => { state.pedidoEntrega = null; state.cart = []; render(); };
 ACT.cobrar = cobrar;
 ACT.pagar = d => {
@@ -469,15 +540,17 @@ function guardarVenta(pago, clienteId = null) {
   const iva = state.conIva ? Math.round(neto * 0.19) : 0;
   const bruto = neto + iva;
   const pe = state.pedidoEntrega ? DB.get('pedidos', state.pedidoEntrega) : null;
-  const sena = pe ? Math.min(bruto, senaDe(pe)) : 0;
-  const total = bruto - sena;
+  const descuento = Math.min(state.descuento || 0, bruto);
+  const sena = pe ? Math.min(bruto - descuento, senaDe(pe)) : 0;
+  const total = bruto - descuento - sena;
   if (pe && !clienteId) clienteId = pe.clienteId;
-  const v = DB.put('ventas', { ts: Date.now(), dia: M.hoy(), userId: state.user, items: state.cart, total, bruto, neto, iva, sena, pago, clienteId: pago === 'fiado' || pe ? clienteId : null, pedidoId: pe ? pe.id : null });
+  const v = DB.put('ventas', { ts: Date.now(), dia: M.hoy(), userId: state.user, items: state.cart, total, bruto, neto, iva, descuento, sena, pago, clienteId: pago === 'fiado' || pe ? clienteId : null, pedidoId: pe ? pe.id : null });
   if (pe) DB.put('pedidos', { ...pe, estado: 'entregado', entregadoTs: Date.now(), entregadoPor: state.user, ventaId: v.id });
   if (pago === 'fiado') AVISOS.fiado(v);
   if (pe) AVISOS.pedidoEntregado(pe, v);
   state.pedidoEntrega = null;
   state.conIva = false;
+  state.descuento = 0;
   state.cart = [];
   closeSheet();
   render();

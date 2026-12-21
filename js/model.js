@@ -177,6 +177,8 @@ export function informeTexto(dia) {
   L.push(`*Total vendido: ${fmt$(d.total + d.senaEf + d.senaOtros)}*`);
   for (const k of Object.keys(PAGOS)) if (pagos[k]) L.push(`${PAGOS[k].nombre}: ${fmt$(pagos[k])}`);
   if (d.senas.length) L.push('_(incluye señas de pedidos)_');
+  const descDia = d.ventas.reduce((t, v) => t + (v.descuento || 0), 0);
+  if (descDia) L.push(`Descuentos hechos (ya descontados): ${fmt$(descDia)}`);
   const devs = d.ventas.filter(esDev);
   if (devs.length) L.push(`Devoluciones (ya descontadas): ${fmt$(devs.reduce((t, v) => t + v.total, 0))}`);
   const ivaDia = d.ventas.reduce((t, v) => t + (v.iva || 0), 0);
