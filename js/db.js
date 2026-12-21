@@ -62,6 +62,7 @@ export function get(col, id) {
 }
 export function put(col, rec) {
   if (!rec.id) rec.id = uid();
+  delete rec._seed;
   rec._u = Date.now();
   db[col].set(rec.id, rec);
   outbox[col + '|' + rec.id] = { col, id: rec.id, data: rec };
@@ -69,6 +70,14 @@ export function put(col, rec) {
   emit({ local: true, col });
   schedulePush();
   return rec;
+}
+// Registro de partida (perfiles predefinidos): se guarda solo en este aparato y
+// no se sube a la nube hasta que alguien lo modifica. Así no pisa lo que ya
+// esté en la nube con el mismo id.
+export function seed(col, rec) {
+  if (db[col].has(rec.id)) return;
+  db[col].set(rec.id, { ...rec, _seed: true, _u: 0 });
+  persist();
 }
 export function remove(col, id) {
   const r = db[col].get(id);
@@ -197,7 +206,7 @@ export function startSync() {
   if (syncState.enabled) {
     // Todo lo local que nunca se subió va a la cola
     if (!localStorage.getItem(LS_CURSOR + '_inicial_' + cfg.url)) {
-      for (const c of COLS) for (const r of db[c].values()) outbox[c + '|' + r.id] = { col: c, id: r.id, data: r };
+      for (const c of COLS) for (const r of db[c].values()) if (!r._seed) outbox[c + '|' + r.id] = { col: c, id: r.id, data: r };
       localStorage.setItem(LS_CURSOR + '_inicial_' + cfg.url, '1');
       cursor = '1970-01-01T00:00:00Z';
       persist();

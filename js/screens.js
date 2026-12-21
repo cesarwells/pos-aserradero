@@ -7,10 +7,14 @@ import { clienteForm } from './app.js';
 const usuarioNombre = id => DB.get('usuarios', id)?.nombre || (DB.all('usuarios', true).find(u => u.id === id)?.nombre) || '¿?';
 const telWa = t => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 9 && d[0] === '9') d = '56' + d; if (d.length === 8) d = '569' + d; return d; };
 
+// El vendedor ve la deuda ya descontando los pagos que él anotó (sin mostrar
+// que esperan confirmación), así su pantalla es igual a la de cualquiera.
+const deudaVista = id => { const d = M.deudaCliente(id); return can('pagos') ? d : { deuda: d.deuda - d.pendiente, pendiente: 0 }; };
+
 // ---------- Fiados ----------
 SCREENS.fiados = () => {
   const q = (state.fBuscar || '').toLowerCase();
-  const cs = DB.all('clientes').map(c => ({ c, d: M.deudaCliente(c.id) }));
+  const cs = DB.all('clientes').map(c => ({ c, d: deudaVista(c.id) }));
   const filt = cs.filter(x => !q || x.c.nombre.toLowerCase().includes(q) || (x.c.telefono || '').includes(q));
   const deben = filt.filter(x => x.d.deuda > 0).sort((a, b) => b.d.deuda - a.d.deuda);
   const aldia = filt.filter(x => x.d.deuda <= 0).sort((a, b) => a.c.nombre.localeCompare(b.c.nombre));
@@ -23,11 +27,9 @@ SCREENS.fiados = () => {
       return `<li><div class="grow"><b>${esc(c?.nombre || 'Cliente')}</b> pagó <b>${M.fmt$(a.monto)}</b><div class="muted small">${M.PAGOS[a.medio]?.nombre || a.medio} · avisó ${esc(usuarioNombre(a.userId))} · ${new Date(a.ts).toLocaleDateString('es-CL')} ${M.hora(a.ts)}${a.nota ? ' · ' + esc(a.nota) : ''}</div></div>
         <button class="btn sm danger" data-act="rechazarAbono" data-id="${a.id}">No</button><button class="btn sm ok" data-act="confirmarAbono" data-id="${a.id}">Confirmar</button></li>`;
     }).join('')}</ul></div>`;
-  } else if (pend.length) {
-    html += `<div class="banner info"><span>⏳</span><div class="grow">${pend.length} ${pend.length === 1 ? 'pago avisado espera' : 'pagos avisados esperan'} confirmación del administrador.</div></div>`;
   }
   html += `<div class="kpis"><div class="kpi"><div class="l">Total que nos deben</div><div class="v warn">${M.fmt$(total)}</div></div><div class="kpi"><div class="l">Clientes que deben</div><div class="v">${cs.filter(x => x.d.deuda > 0).length}</div></div></div>
-    <div class="row mb"><input id="fBuscar" placeholder="🔍 Buscar cliente" value="${esc(state.fBuscar || '')}" autocomplete="off"><button class="btn primary" data-act="nuevoCliente" style="flex:none">＋ Nuevo</button></div>`;
+    <div class="row mb"><input id="fBuscar" placeholder="Buscar cliente" value="${esc(state.fBuscar || '')}" autocomplete="off"><button class="btn primary" data-act="nuevoCliente" style="flex:none">＋ Nuevo</button></div>`;
   html += `<div class="card"><h2>Deben</h2><ul class="list">${deben.length ? deben.map(x => `<li class="tap" data-act="go" data-to="cliente" data-id="${x.c.id}"><div class="grow"><b>${esc(x.c.nombre)}</b><div class="muted small">${esc(x.c.telefono)}${x.d.pendiente ? ` · <span class="warn">avisó pago ${M.fmt$(x.d.pendiente)}</span>` : ''}</div></div><b class="warn" style="font-size:1.15rem">${M.fmt$(x.d.deuda)}</b><span class="muted">›</span></li>`).join('') : '<li class="muted">Nadie debe</li>'}</ul></div>`;
   if (aldia.length) html += `<div class="card"><h2>Al día</h2><ul class="list">${aldia.map(x => `<li class="tap" data-act="go" data-to="cliente" data-id="${x.c.id}"><div class="grow"><b>${esc(x.c.nombre)}</b><div class="muted small">${esc(x.c.telefono)}</div></div><span class="pill ok">Al día</span><span class="muted">›</span></li>`).join('')}</ul></div>`;
   return {
@@ -56,7 +58,7 @@ ACT.rechazarAbono = d => {
 SCREENS.cliente = ({ id }) => {
   const c = DB.get('clientes', id);
   if (!c) return { title: 'Cliente', html: '<div class="card">No encontrado.</div>' };
-  const d = M.deudaCliente(id);
+  const d = deudaVista(id);
   const mov = [
     ...DB.all('ventas').filter(v => v.clienteId === id && v.pago === 'fiado' && !v.anulada).map(v => ({ ts: v.ts, tipo: 'v', v })),
     ...DB.all('abonos').filter(a => a.clienteId === id).map(a => ({ ts: a.ts, tipo: 'a', a })),
@@ -71,7 +73,7 @@ SCREENS.cliente = ({ id }) => {
       ${d.deuda < 0 ? `<div class="ok">Tiene saldo a favor de ${M.fmt$(-d.deuda)}</div>` : ''}
       ${d.pendiente ? `<div class="pill warn mt">Pago avisado por confirmar: ${M.fmt$(d.pendiente)}</div>` : ''}</div>
       <div class="btns mt">
-        ${can('pagos') ? `<button class="btn ok" data-act="abono" data-id="${c.id}">💵 Registrar pago</button>` : `<button class="btn ok" data-act="abono" data-id="${c.id}">💵 Avisar que pagó</button>`}
+        <button class="btn ok" data-act="abono" data-id="${c.id}">💵 Registrar pago</button>
       </div>
       <div class="btns mt">
         <a class="btn sm" href="tel:${esc(c.telefono.replace(/\s/g, ''))}">📞 Llamar</a>
@@ -80,7 +82,7 @@ SCREENS.cliente = ({ id }) => {
     </div>
     <div class="card"><h2>Movimientos</h2><ul class="list">${mov.length ? mov.map(m => m.tipo === 'v'
       ? `<li><div class="grow"><b>Llevó fiado</b> <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${esc(usuarioNombre(m.v.userId))}</span><div class="small">${m.v.items.map(it => esc(M.nombreLinea(it)) + (it.kind === 'madera' ? ` (${it.largo} m)` : '')).join(', ')}</div></div><b class="warn">+${M.fmt$(m.v.total)}</b></li>`
-      : `<li><div class="grow"><b>Pagó</b> ${m.a.estado === 'pendiente' ? '<span class="pill warn">por confirmar</span>' : m.a.estado === 'rechazado' ? '<span class="pill bad">rechazado</span>' : ''} <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${M.PAGOS[m.a.medio]?.nombre || ''} · ${esc(usuarioNombre(m.a.userId))}</span>${m.a.nota ? `<div class="small muted">${esc(m.a.nota)}</div>` : ''}</div><b class="ok" style="${m.a.estado === 'rechazado' ? 'text-decoration:line-through;opacity:.5' : ''}">−${M.fmt$(m.a.monto)}</b>${can('admin') ? `<button class="btn sm danger" data-act="borrarAbono" data-id="${m.a.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">Sin movimientos.</li>'}</ul></div>
+      : `<li><div class="grow"><b>Pagó</b> ${m.a.estado === 'pendiente' && can('pagos') ? '<span class="pill warn">por confirmar</span>' : m.a.estado === 'rechazado' ? '<span class="pill bad">rechazado</span>' : ''} <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${M.PAGOS[m.a.medio]?.nombre || ''} · ${esc(usuarioNombre(m.a.userId))}</span>${m.a.nota ? `<div class="small muted">${esc(m.a.nota)}</div>` : ''}</div><b class="ok" style="${m.a.estado === 'rechazado' ? 'text-decoration:line-through;opacity:.5' : ''}">−${M.fmt$(m.a.monto)}</b>${can('admin') ? `<button class="btn sm danger" data-act="borrarAbono" data-id="${m.a.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">Sin movimientos.</li>'}</ul></div>
     ${can('admin') && !mov.length ? `<button class="btn danger block" data-act="borrarCliente" data-id="${c.id}">Borrar cliente</button>` : ''}`;
   return { title: 'Cliente', html };
 };
@@ -89,17 +91,16 @@ ACT.borrarAbono = d => confirmSheet('¿Borrar este pago?', 'La deuda volverá a 
 
 ACT.abono = d => {
   const c = DB.get('clientes', d.id);
-  const deuda = Math.max(0, M.deudaCliente(c.id).deuda);
+  const deuda = Math.max(0, deudaVista(c.id).deuda);
   const admin = can('pagos');
-  openSheet(admin ? 'Registrar pago' : 'Avisar que pagó', `
+  openSheet('Registrar pago', `
     <p style="margin-top:0"><b>${esc(c.nombre)}</b> debe <b class="warn">${M.fmt$(deuda)}</b></p>
     <label>¿Cuánto pagó?</label>${moneyInput('abMonto', '')}
     ${deuda ? `<button class="btn sm mt" data-act="abTodo" data-v="${deuda}">Pagó todo (${M.fmt$(deuda)})</button>` : ''}
     <label>¿Cómo pagó?</label>
     <div class="chips" id="abMedio">${['efectivo', 'transferencia', 'tarjeta'].map((k, i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${k}" style="padding:12px 16px">${M.PAGOS[k].icon} ${M.PAGOS[k].nombre}</button>`).join('')}</div>
     <label>Nota <small>(opcional)</small></label><input id="abNota">
-    ${admin ? '' : '<p class="muted small">El administrador recibirá el aviso y lo confirmará. Si es efectivo, la plata cuenta en la caja de hoy.</p>'}
-    <button class="btn ok block mt" id="abOk">${admin ? 'Guardar pago' : 'Enviar aviso'}</button>`, {
+    <button class="btn ok block mt" id="abOk">Guardar pago</button>`, {
     focus: 'abMonto',
     mount: el => el.querySelector('#abOk').addEventListener('click', () => {
       const monto = num('abMonto');
@@ -107,7 +108,7 @@ ACT.abono = d => {
       const medio = el.querySelector('#abMedio .on').dataset.v;
       DB.put('abonos', { ts: Date.now(), dia: M.hoy(), clienteId: c.id, monto, medio, nota: val('abNota'), userId: state.user, estado: admin ? 'confirmado' : 'pendiente', ...(admin ? { confirmadoPor: state.user, confirmadoTs: Date.now() } : {}) });
       closeSheet(); render();
-      done(admin ? 'Pago guardado' : 'Aviso enviado', `${c.nombre} · ${M.fmt$(monto)}`);
+      done('Pago guardado', `${c.nombre} · ${M.fmt$(monto)}`);
     }),
   });
 };
@@ -285,7 +286,7 @@ ACT.verVenta = d => {
     ${v.iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>+${M.fmt$(v.iva)}</b></div>` : ''}
     <div class="total-line"><span>${M.PAGOS[v.pago].icon} ${M.PAGOS[v.pago].nombre}${c ? ' · ' + esc(c.nombre) : ''}</span><b>${M.fmt$(v.total)}</b></div>
     ${v.anulada ? `<div class="banner warn">Anulada por ${esc(usuarioNombre(v.anuladaPor))}</div>` : ''}
-    ${puede ? `<button class="btn danger block" data-act="anularVenta" data-id="${v.id}">Anular esta venta</button>${!can('admin') ? '<p class="small muted">Puedes anular tus ventas durante 15 minutos.</p>' : ''}` : ''}`);
+    ${puede ? `<button class="btn danger block" data-act="anularVenta" data-id="${v.id}">Anular esta venta</button>` : ''}`);
 };
 ACT.anularVenta = d => {
   const v = DB.get('ventas', d.id);
@@ -310,7 +311,7 @@ SCREENS.mas = () => {
   ].filter(x => x[4]);
   const acabando = DB.all('productos').filter(p => p.acabando && p.activo !== false);
   const html = `
-    <div class="card row">${avatar(u, true)}<div class="grow"><h2 style="margin:0">${esc(u.nombre)}</h2><div class="muted">${M.ROLES[u.rol]}</div></div><button class="btn danger" data-act="logout">Salir</button></div>
+    <div class="card row">${avatar(u, true)}<div class="grow"><h2 style="margin:0">${esc(u.nombre)}</h2>${u.rol !== 'vendedor' ? `<div class="muted">${M.ROLES[u.rol]}</div>` : ''}</div><button class="btn danger" data-act="logout">Salir</button></div>
     <div class="menu">${items.map(([k, ic, n, s]) => `<button data-act="go" data-to="${k}"><span class="ic">${ic}</span>${n}<small>${s}</small></button>`).join('')}</div>
     ${acabando.length ? `<div class="card mt"><h2>⚠️ Se está acabando</h2><ul class="list">${acabando.map(p => `<li><div class="grow"><b>${esc(M.nombreProducto(p, true))}</b><div class="small muted">avisó ${esc(usuarioNombre(p.acabandoPor))} · ${p.acabandoTs ? new Date(p.acabandoTs).toLocaleDateString('es-CL') : ''}</div></div>${can('reportes') ? `<button class="btn sm" data-act="toggleAcabando2" data-id="${p.id}">Ya hay</button>` : ''}</li>`).join('')}</ul></div>` : ''}
     <p class="center small muted mt">Aserradero · Ventas v1.0</p>`;

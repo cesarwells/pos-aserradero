@@ -21,6 +21,17 @@ const LS_USER = 'pos_aserradero_usuario';
   history.replaceState(null, '', location.pathname + location.search);
 })();
 
+// Perfiles del aserradero (ids fijos para que sean los mismos en todos los
+// celulares). La clave la elige cada uno la primera vez que entra.
+const PERFILES = [
+  { id: 'u-cesar', nombre: 'César', rol: 'admin', color: '#6e3f1d' },
+  { id: 'u-rosario', nombre: 'Rosario', rol: 'admin', color: '#2f6b3a' },
+  { id: 'u-checho', nombre: 'Checho', rol: 'admin', color: '#2b5a7d' },
+  { id: 'u-francisco', nombre: 'Francisco', rol: 'vendedor', color: '#a84d16' },
+];
+for (const p of PERFILES) DB.seed('usuarios', { ...p, pin: '', activo: true });
+DB.seed('config', { id: 'config', negocio: 'Aserradero', destinatarios: [], horaCierre: '19:00' });
+
 state.user = localStorage.getItem(LS_USER);
 if (state.user && !DB.get('usuarios', state.user)) state.user = null;
 
@@ -120,16 +131,17 @@ function logo() {
 }
 
 // ---------- Entrar ----------
-let pinUser = null, pinBuf = '';
+let pinUser = null, pinBuf = '', pinPrimera = '';
 SCREENS.login = () => {
   const cfg = DB.get('config', 'config') || {};
   const users = DB.all('usuarios').filter(u => u.activo !== false).sort((a, b) => a.nombre.localeCompare(b.nombre));
   if (pinUser) {
     const u = DB.get('usuarios', pinUser);
+    const nueva = !u.pin;
     return `<div class="login">
       ${avatar(u, true)}
       <h1>Hola, ${esc(u.nombre)}</h1>
-      <p style="opacity:.85">Escribe tu clave</p>
+      <p style="opacity:.85;font-size:1.1rem;text-align:center">${nueva ? (pinPrimera ? 'Repite la clave para confirmar' : 'Es tu primera vez. Inventa una clave de 4 números') : 'Escribe tu clave'}</p>
       <div class="pin-dots" id="dots">${[0, 1, 2, 3].map(i => `<span class="${i < pinBuf.length ? 'f' : ''}"></span>`).join('')}</div>
       <div class="pinpad">
         ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-act="pin" data-n="${n}">${n}</button>`).join('')}
@@ -147,8 +159,8 @@ SCREENS.login = () => {
     ${DB.syncState.enabled ? `<p class="small" style="opacity:.75;margin-top:24px">${DB.syncState.error ? '⚠️ No se pudo conectar a la nube' : '☁️ Conectado a la nube'}</p>` : ''}
   </div>`;
 };
-ACT.pickUser = d => { pinUser = d.id; pinBuf = ''; render(); };
-ACT.pinBack = () => { pinUser = null; pinBuf = ''; render(); };
+ACT.pickUser = d => { pinUser = d.id; pinBuf = ''; pinPrimera = ''; render(); };
+ACT.pinBack = () => { pinUser = null; pinBuf = ''; pinPrimera = ''; render(); };
 ACT.pinDel = () => { pinBuf = pinBuf.slice(0, -1); render(); };
 ACT.pin = d => {
   if (pinBuf.length >= 4) return;
@@ -156,6 +168,14 @@ ACT.pin = d => {
   render();
   if (pinBuf.length === 4) {
     const u = DB.get('usuarios', pinUser);
+    if (u && !u.pin) {
+      // Crear clave: se escribe dos veces
+      if (!pinPrimera) { pinPrimera = pinBuf; setTimeout(() => { pinBuf = ''; render(); }, 200); return; }
+      if (pinPrimera === pinBuf) { DB.put('usuarios', { ...u, pin: pinBuf }); setTimeout(() => { login(u.id); toast('Clave guardada. Úsala cada vez que entres.'); }, 120); return; }
+      pinPrimera = '';
+      setTimeout(() => { pinBuf = ''; render(); toast('No coinciden. Inténtalo de nuevo'); }, 200);
+      return;
+    }
     if (u && u.pin === pinBuf) { setTimeout(() => login(u.id), 120); }
     else setTimeout(() => { pinBuf = ''; render(); const el = $('#dots'); if (el) el.classList.add('shake'); if (navigator.vibrate) navigator.vibrate([80, 40, 80]); }, 200);
   }
@@ -236,7 +256,7 @@ SCREENS.vender = () => {
       ${can('admin') ? `<p class="muted">Agrega tus maderas y otros productos. Puedes crear muchas medidas de una vez.</p>
         <div class="btns" style="max-width:420px;margin:0 auto;flex-direction:column"><button class="btn primary" data-act="cargarCatalogo">🪵 Cargar productos del aserradero</button><button class="btn" data-act="go" data-to="productos">Agregar a mano</button></div>
         <p class="small muted mt">¿Solo quieres probar? <a href="#" data-act="cargarEjemplo">Cargar productos de ejemplo</a> (se pueden borrar después)</p>`
-    : '<p class="muted">Pídele al administrador que agregue los productos.</p>'}
+    : '<p class="muted">Todavía no se cargan los productos.</p>'}
     </div>`;
   } else {
     const t = state.venderTab;

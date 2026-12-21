@@ -229,7 +229,7 @@ ACT.editarUsuario = d => {
   const u = d && d.id ? DB.get('usuarios', d.id) : { nombre: '', pin: '', rol: 'vendedor', color: COLORES[DB.all('usuarios').length % COLORES.length], activo: true };
   openSheet(u.id ? 'Editar persona' : 'Agregar persona', `
     <label>Nombre</label><input id="euN" value="${esc(u.nombre)}" autocomplete="off">
-    <label>Clave de 4 números</label><input id="euP" inputmode="numeric" maxlength="4" value="${esc(u.pin)}" autocomplete="off">
+    <label>Clave de 4 números <small>(vacía = la persona la inventa al entrar)</small></label><input id="euP" inputmode="numeric" maxlength="4" value="${esc(u.pin)}" autocomplete="off">
     <label>Qué puede hacer</label><div class="chips" id="euR">${Object.entries(M.ROLES).map(([k, n]) => `<button class="${u.rol === k ? 'on' : ''}" data-act="chip" data-v="${k}">${n}</button>`).join('')}</div>
     <label class="row" style="font-weight:600"><input type="checkbox" id="euG" ${u.puedeGastos ? 'checked' : ''} style="width:26px;height:26px"> Vendedor que también puede anotar gastos y compras</label>
     <label>Color</label><div class="chips" id="euC">${COLORES.map(c => `<button class="${u.color === c ? 'on' : ''}" data-act="chip" data-v="${c}" style="width:44px;height:44px;background:${c}"></button>`).join('')}</div>
@@ -239,7 +239,7 @@ ACT.editarUsuario = d => {
     mount: el => el.querySelector('#euOk').addEventListener('click', () => {
       const nombre = val('euN'), pin = val('euP');
       if (!nombre) return toast('Escribe el nombre');
-      if (!/^\d{4}$/.test(pin)) return toast('La clave debe tener 4 números');
+      if (pin && !/^\d{4}$/.test(pin)) return toast('La clave debe tener 4 números (o déjala vacía para que la elija la persona)');
       const rol = el.querySelector('#euR .on').dataset.v;
       if (u.id === state.user && rol !== 'admin') return toast('No puedes quitarte el rol de administrador a ti mismo');
       DB.put('usuarios', { ...u, nombre, pin, rol, puedeGastos: el.querySelector('#euG').checked, color: el.querySelector('#euC .on')?.dataset.v || u.color, activo: !(el.querySelector('#euA')?.checked) });
