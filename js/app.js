@@ -521,7 +521,7 @@ function cobrar() {
     <div class="total-line"><span>${sena ? 'Falta pagar' : 'Total a pagar'}</span><b>${M.fmt$(resto)}</b></div>
     ${pe && !resto ? '<button class="btn ok block" data-act="pagar" data-m="efectivo" style="min-height:80px;font-size:1.3rem">✅ Ya está pagado · Entregar</button>'
     : `<div class="paygrid">${Object.entries(M.PAGOS).map(([k, x]) => `<button class="paybtn" style="background:${x.color}" data-act="pagar" data-m="${k}"><span class="e">${x.icon}</span>${x.nombre}</button>`).join('')}</div>
-      <div class="btns mt"><button class="btn" data-act="vuelto" data-t="${resto}" style="min-height:56px;flex:1">💵 Calcular vuelto</button><button class="btn" data-act="dividir" data-t="${resto}" style="min-height:56px;flex:1">💳 Varios pagos o abono</button></div>`}
+`}
     ${pe ? '' : '<button class="btn block mt" data-act="enEspera">⏸ Dejar en espera</button>'}
     ${pe ? '' : '<button class="btn block mt" data-act="comoPedido" style="min-height:60px">📋 Es un pedido (se entrega otro día)</button>'}`);
 }
@@ -672,8 +672,59 @@ ACT.dsPct = d => { const i = document.getElementById('dsF'); i.value = Number(d.
 ACT.dsQuitar = () => state._dsOk(0);
 ACT.cancelEntrega = () => { state.pedidoEntrega = null; state.cart = []; render(); };
 ACT.cobrar = cobrar;
+// Lo que hay que cobrar ahora (con IVA, descuento y seña)
+function aCobrar() {
+  const neto = state.cart.reduce((s, l) => s + l.total, 0);
+  const bruto = neto + (state.conIva ? Math.round(neto * 0.19) : 0);
+  const total = bruto - Math.min(state.descuento || 0, bruto);
+  const pe = state.pedidoEntrega ? DB.get('pedidos', state.pedidoEntrega) : null;
+  return Math.max(0, total - (pe ? senaDe(pe) : 0));
+}
+// Efectivo: pregunta con cuánto paga. Más = vuelto. Menos = el resto con otro medio o fiado.
+function efectivoSheet(total) {
+  const billetes = [...new Set([Math.ceil(total / 1000) * 1000, Math.ceil(total / 5000) * 5000, Math.ceil(total / 10000) * 10000, 20000, 50000].filter(x => x > total))].sort((a, b) => a - b).slice(0, 3);
+  openSheet('¿Con cuánto paga?', `
+    <div class="total-line" style="margin-top:0"><span>Total</span><b>${M.fmt$(total)}</b></div>
+    ${moneyInput('efR', total)}
+    <div class="quick">${billetes.map(x => `<button data-act="efSet" data-v="${x}">${M.fmt$(x)}</button>`).join('')}</div>
+    <div class="center"><div class="muted" id="efLbl"></div><div class="huge" id="efV"></div></div>
+    <button class="btn ok block mt" id="efOk" style="min-height:70px;font-size:1.3rem"></button>
+    <div id="efResto" class="hidden"><p class="center" style="margin:10px 0 6px;font-weight:600">¿Cómo paga lo que falta?</p>
+      <div class="paygrid">${['transferencia', 'tarjeta', 'fiado'].map(k => `<button class="paybtn" style="background:${M.PAGOS[k].color};min-height:80px" data-act="efResto" data-m="${k}"><span class="e">${M.PAGOS[k].icon}</span>${M.PAGOS[k].nombre}</button>`).join('')}</div></div>
+    <button class="btn block mt" data-act="cobrar">‹ Volver</button>`, {
+    mount: el => {
+      const upd = () => {
+        const r = num('efR'); const x = isNaN(r) ? 0 : r; const dif = x - total;
+        el.querySelector('#efLbl').textContent = dif > 0 ? 'Vuelto' : dif < 0 ? 'Falta' : '';
+        const v = el.querySelector('#efV'); v.textContent = dif ? M.fmt$(Math.abs(dif)) : ''; v.className = 'huge ' + (dif < 0 ? 'warn' : 'ok');
+        const ok = el.querySelector('#efOk');
+        ok.classList.toggle('hidden', dif < 0 || !x);
+        ok.textContent = dif > 0 ? `Cobrar · dar ${M.fmt$(dif)} de vuelto` : `Pagó justo · Cobrar ${M.fmt$(total)}`;
+        el.querySelector('#efResto').classList.toggle('hidden', !(dif < 0 && x > 0));
+      };
+      state._efUpd = upd; state._efTotal = total;
+      el.addEventListener('input', upd); upd();
+      el.querySelector('#efOk').addEventListener('click', () => {
+        const r = num('efR');
+        if (r > total) state._recibido = r;
+        guardarVenta('efectivo');
+      });
+    },
+  });
+}
+ACT.efSet = d => { const i = document.getElementById('efR'); i.value = Number(d.v).toLocaleString('es-CL'); state._efUpd(); };
+ACT.efResto = d => {
+  const ef = num('efR') || 0, total = state._efTotal, falta = total - ef;
+  const pagos = { efectivo: ef, [d.m]: falta };
+  if (d.m !== 'fiado') return guardarVenta('mixto', null, pagos);
+  const pe = state.pedidoEntrega ? DB.get('pedidos', state.pedidoEntrega) : null;
+  if (pe) return guardarVenta('mixto', pe.clienteId, pagos);
+  elegirCliente(id => guardarVenta('mixto', id, pagos), `¿Quién queda debiendo ${M.fmt$(falta)}?`, false);
+};
+
 ACT.pagar = d => {
   const pe = state.pedidoEntrega ? DB.get('pedidos', state.pedidoEntrega) : null;
+  if (d.m === 'efectivo' && !d.directo && aCobrar() > 0) return efectivoSheet(aCobrar());
   if (d.m === 'fiado') {
     if (pe) return confirmSheet('Confirmar fiado', `¿Fiar el resto a <b>${esc(DB.get('clientes', pe.clienteId)?.nombre || '')}</b>?`, 'Sí, fiar', () => guardarVenta('fiado', pe.clienteId));
     return elegirCliente(id => guardarVenta('fiado', id));
