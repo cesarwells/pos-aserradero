@@ -21,7 +21,7 @@ export function tablas() {
   const t = c.cubTablas || {};
   return {
     '3,20': t['3,20'] || { valores: TABLA_320, confirmada: true },
-    '4,10': t['4,10'] || { valores: tablaFormula('4,10'), confirmada: false },
+    '4,10': t['4,10'] || { valores: tablaFormula('4,10'), confirmada: true }, // planilla pestaña 4,00
     // Tabla de la planilla (pestaña 5,00): 10–54 cm; 56–60 con la misma regla
     '5,10': t['5,10'] || { valores: tablaFormula('5,10'), confirmada: true },
     ...Object.fromEntries(Object.entries(t).filter(([k]) => !LARGOS_CUB.includes(k))),
