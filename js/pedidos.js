@@ -1,0 +1,217 @@
+// Pedidos: madera que se corta a pedido y se entrega otro día.
+import * as DB from './db.js';
+import * as M from './model.js';
+import { state, SCREENS, ACT, esc, val, num, can, toast, done, openSheet, closeSheet, go, render, moneyInput, confirmSheet } from './ui.js';
+import { elegirCliente } from './app.js';
+
+export const ESTADOS = {
+  pendiente: { nombre: 'Pendiente', pill: 'warn' },
+  listo: { nombre: 'Listo para retirar', pill: 'ok' },
+  entregado: { nombre: 'Entregado', pill: '' },
+  cancelado: { nombre: 'Cancelado', pill: 'bad' },
+};
+export const senaDe = p => (p.senas || []).reduce((s, x) => s + x.monto, 0);
+const totalDe = p => p.items.reduce((s, l) => s + l.total, 0);
+const nomCli = p => DB.get('clientes', p.clienteId)?.nombre || 'Cliente';
+const telWa = t => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 9 && d[0] === '9') d = '56' + d; if (d.length === 8) d = '569' + d; return d; };
+const fechaCorta = f => f ? new Date(f + 'T12:00').toLocaleDateString('es-CL', { weekday: 'short', day: 'numeric', month: 'short' }) : 'Sin fecha';
+function masDias(n) { const d = new Date(); d.setDate(d.getDate() + n); return M.hoy(d); }
+
+// Del carro de venta a un pedido
+export function pedidoDesdeCarro() {
+  if (!state.cart.length) return;
+  elegirCliente(clienteId => pedidoForm({ clienteId, items: state.cart }), '¿Para quién es el pedido?', false);
+}
+
+function pedidoForm(base, editar = false) {
+  const total = totalDe(base);
+  const c = DB.get('clientes', base.clienteId);
+  openSheet(editar ? 'Editar pedido' : 'Nuevo pedido', `
+    <div class="card" style="padding:12px 14px"><b>${esc(c?.nombre || '')}</b> · ${esc(c?.telefono || '')}
+      ${base.items.map(l => `<div class="row small"><span class="grow">${esc(M.nombreLinea(l))}${l.kind === 'madera' ? ` · ${l.largo} m` : ''}</span><b>${M.fmt$(l.total)}</b></div>`).join('')}
+      <div class="row"><span class="grow"><b>Total</b></span><b>${M.fmt$(total)}</b></div></div>
+    <label>¿Para cuándo?</label>
+    <div class="chips" id="pfQ">${[['Hoy', 0], ['Mañana', 1], ['En 2 días', 2], ['En 1 semana', 7]].map(([n, d]) => `<button data-act="pfDia" data-v="${masDias(d)}">${n}</button>`).join('')}</div>
+    <input type="date" id="pfF" value="${base.entrega || masDias(1)}">
+    ${editar ? '' : `<label>Seña o abono <small>(si dejó plata adelantada)</small></label>${moneyInput('pfS', '', 'Sin seña')}
+    <div class="chips mt" id="pfM">${['efectivo', 'transferencia', 'tarjeta'].map((k, i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${k}">${M.PAGOS[k].icon} ${M.PAGOS[k].nombre}</button>`).join('')}</div>`}
+    <label>Nota <small>(opcional: dirección, cómo lo quiere, etc.)</small></label><input id="pfN" value="${esc(base.nota || '')}">
+    <button class="btn primary block mt" id="pfOk" style="min-height:64px">${editar ? 'Guardar' : '📋 Guardar pedido'}</button>`, {
+    mount: el => el.querySelector('#pfOk').addEventListener('click', () => {
+      const entrega = val('pfF');
+      if (!entrega) return toast('Elige la fecha de entrega');
+      if (editar) {
+        DB.put('pedidos', { ...base, entrega, nota: val('pfN') });
+        closeSheet(); render(); return toast('Pedido guardado');
+      }
+      const sena = num('pfS');
+      if (sena > total) return toast('La seña no puede ser mayor que el total');
+      const senas = sena > 0 ? [{ ts: Date.now(), dia: M.hoy(), monto: sena, medio: el.querySelector('#pfM .on').dataset.v, userId: state.user }] : [];
+      const p = DB.put('pedidos', { ts: Date.now(), userId: state.user, clienteId: base.clienteId, items: base.items, entrega, nota: val('pfN'), estado: 'pendiente', senas });
+      state.cart = [];
+      state.armandoPedido = false;
+      closeSheet();
+      go('pedido', { id: p.id });
+      done('Pedido guardado', `${nomCli(p)} · para el ${fechaCorta(entrega)}`);
+    }),
+  });
+}
+ACT.pfDia = d => { document.getElementById('pfF').value = d.v; };
+
+// Lista de pedidos
+SCREENS.pedidos = () => {
+  const f = state.pedFiltro || 'activos';
+  const H = M.hoy();
+  const all = DB.all('pedidos');
+  const activos = all.filter(p => p.estado === 'pendiente' || p.estado === 'listo').sort((a, b) => (a.entrega || '9').localeCompare(b.entrega || '9'));
+  const fila = p => {
+    const atras = (p.estado === 'pendiente' || p.estado === 'listo') && p.entrega && p.entrega < H;
+    const saldo = totalDe(p) - senaDe(p);
+    return `<li class="tap" data-act="go" data-to="pedido" data-id="${p.id}"><div class="grow"><b>${esc(nomCli(p))}</b> <span class="pill ${ESTADOS[p.estado].pill}">${ESTADOS[p.estado].nombre}</span>
+      <div class="small">${p.items.map(l => esc(M.nombreLinea(l)) + (l.kind === 'madera' ? ` (${l.largo})` : '')).join(', ')}</div>
+      <div class="small ${atras ? 'bad' : 'muted'}">${atras ? '⚠️ Atrasado · ' : ''}📅 ${fechaCorta(p.entrega)}${senaDe(p) ? ` · seña ${M.fmt$(senaDe(p))}` : ''}</div></div>
+      <div class="right"><b>${M.fmt$(totalDe(p))}</b>${p.estado !== 'entregado' && p.estado !== 'cancelado' && senaDe(p) ? `<div class="small muted">falta ${M.fmt$(saldo)}</div>` : ''}</div></li>`;
+  };
+  let html = `<button class="btn primary block mb" data-act="nuevoPedido" style="min-height:64px">＋ Nuevo pedido</button>
+    <div class="seg">${[['activos', `Por entregar (${activos.length})`], ['entregados', 'Entregados'], ['cancelados', 'Cancelados']].map(([k, n]) => `<button class="${f === k ? 'on' : ''}" data-act="pedFiltro" data-v="${k}">${n}</button>`).join('')}</div>`;
+  if (f === 'activos') {
+    const grupos = [
+      ['⚠️ Atrasados', activos.filter(p => p.entrega && p.entrega < H)],
+      ['📅 Para hoy', activos.filter(p => p.entrega === H)],
+      ['🗓️ Próximos', activos.filter(p => !p.entrega || p.entrega > H)],
+    ];
+    if (!activos.length) html += '<div class="card muted">No hay pedidos por entregar.</div>';
+    for (const [t, g] of grupos) if (g.length) html += `<div class="card"><h2>${t}</h2><ul class="list">${g.map(fila).join('')}</ul></div>`;
+  } else {
+    const est = f === 'entregados' ? 'entregado' : 'cancelado';
+    const g = all.filter(p => p.estado === est).sort((a, b) => (b.entregadoTs || b.ts) - (a.entregadoTs || a.ts)).slice(0, 100);
+    html += `<div class="card"><ul class="list">${g.length ? g.map(fila).join('') : '<li class="muted">No hay.</li>'}</ul></div>`;
+  }
+  return { title: 'Pedidos', html };
+};
+ACT.pedFiltro = d => { state.pedFiltro = d.v; render(); };
+ACT.nuevoPedido = () => {
+  state.cart = [];
+  state.armandoPedido = true;
+  go('vender', {}, false);
+  toast('Elige los productos del pedido y toca Cobrar → "Es un pedido"', 4500);
+};
+
+// Detalle
+SCREENS.pedido = ({ id }) => {
+  const p = DB.get('pedidos', id);
+  if (!p) return { title: 'Pedido', html: '<div class="card">No encontrado.</div>' };
+  const c = DB.get('clientes', p.clienteId);
+  const total = totalDe(p), sena = senaDe(p);
+  const activo = p.estado === 'pendiente' || p.estado === 'listo';
+  const atras = activo && p.entrega && p.entrega < M.hoy();
+  const cfg = DB.get('config', 'config') || {};
+  const msgListo = encodeURIComponent(`Hola ${(c?.nombre || '').split(' ')[0]}, le escribimos del ${cfg.negocio || 'aserradero'}. Su pedido ya está listo para retirar.${total - sena > 0 ? ` Saldo por pagar: ${M.fmt$(total - sena)}.` : ''} ¡Gracias!`);
+  const usuario = id => DB.all('usuarios', true).find(u => u.id === id)?.nombre || '';
+  const pulg = {};
+  for (const l of p.items) if (l.kind === 'madera') pulg[l.largo] = (pulg[l.largo] || 0) + l.pulgadas;
+  const html = `
+    <div class="card">
+      <div class="row"><div class="grow"><h2 style="margin:0">${esc(c?.nombre || 'Cliente')}</h2><div class="muted">${esc(c?.telefono || '')}${c?.direccion ? ' · ' + esc(c.direccion) : ''}</div></div><span class="pill ${ESTADOS[p.estado].pill}">${ESTADOS[p.estado].nombre}</span></div>
+      <p class="${atras ? 'bad' : ''}" style="font-size:1.15rem;margin:12px 0 0">${atras ? '⚠️ Atrasado · ' : ''}📅 Entrega: <b>${p.entrega ? M.fechaLarga(p.entrega) : 'sin fecha'}</b></p>
+      ${p.nota ? `<p class="muted" style="margin:6px 0 0">📝 ${esc(p.nota)}</p>` : ''}
+      <p class="small muted" style="margin:6px 0 0">Anotado por ${esc(usuario(p.userId))} el ${new Date(p.ts).toLocaleDateString('es-CL')}</p>
+    </div>
+    <div class="card"><h2>Qué lleva</h2>
+      <ul class="list">${p.items.map(l => `<li><div class="grow"><b>${esc(M.nombreLinea(l))}</b>${l.kind === 'madera' ? ` <span class="pill">${l.largo} m</span>` : ''}<div class="small muted">${M.fmt$(l.precio)} c/u${l.despacho ? ' + despacho ' + M.fmt$(l.despacho) : ''}</div></div><b>${M.fmt$(l.total)}</b></li>`).join('')}</ul>
+      ${Object.keys(pulg).length ? `<p class="small muted">${Object.entries(pulg).map(([L, v]) => `${M.fmtN(v)} pulgadas de ${L} m`).join(' · ')}</p>` : ''}
+      <table class="t"><tbody>
+        <tr><td>Total</td><td class="n"><b>${M.fmt$(total)}</b></td></tr>
+        ${(p.senas || []).map(s => `<tr><td class="ok">Seña ${new Date(s.ts).toLocaleDateString('es-CL')} (${M.PAGOS[s.medio]?.nombre})</td><td class="n ok">−${M.fmt$(s.monto)}</td></tr>`).join('')}
+        ${sena ? `<tr><td><b>Falta pagar</b></td><td class="n"><b>${M.fmt$(Math.max(0, total - sena))}</b></td></tr>` : ''}
+      </tbody></table>
+    </div>
+    ${activo ? `
+      <button class="btn ok block mb" data-act="entregarPedido" data-id="${p.id}" style="min-height:70px;font-size:1.25rem">📦 Entregar y cobrar</button>
+      <div class="btns mb">
+        ${p.estado === 'pendiente' ? `<button class="btn" data-act="pedidoListo" data-id="${p.id}">✅ Marcar listo</button>` : `<button class="btn" data-act="pedidoPendiente" data-id="${p.id}">↩️ Volver a pendiente</button>`}
+        <button class="btn" data-act="agregarSena" data-id="${p.id}">💵 Agregar seña</button>
+      </div>
+      <div class="btns mb">
+        ${telWa(c?.telefono) ? `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${telWa(c.telefono)}?text=${msgListo}">💬 Avisar al cliente que está listo</a>` : ''}
+        ${c?.telefono ? `<a class="btn" href="tel:${esc(c.telefono.replace(/\s/g, ''))}">📞 Llamar</a>` : ''}
+      </div>
+      <div class="btns"><button class="btn sm" data-act="editarPedido" data-id="${p.id}">✏️ Cambiar fecha o nota</button><button class="btn sm danger" data-act="cancelarPedido" data-id="${p.id}">Cancelar pedido</button></div>`
+    : p.estado === 'entregado' ? `<div class="banner ok">📦 Entregado el ${new Date(p.entregadoTs).toLocaleDateString('es-CL')} a las ${M.hora(p.entregadoTs)} por ${esc(usuario(p.entregadoPor))}</div>`
+    : `<div class="banner warn">Cancelado${p.canceladoTs ? ' el ' + new Date(p.canceladoTs).toLocaleDateString('es-CL') : ''}${p.senaDevuelta ? ' · se devolvió la seña' : ''}</div>${can('admin') ? `<button class="btn block" data-act="pedidoPendiente" data-id="${p.id}">Reactivar pedido</button>` : ''}`}`;
+  return { title: 'Pedido', html };
+};
+ACT.pedidoListo = d => { const p = DB.get('pedidos', d.id); DB.put('pedidos', { ...p, estado: 'listo', listoTs: Date.now() }); render(); toast('Marcado como listo. Puedes avisarle al cliente.'); };
+ACT.pedidoPendiente = d => { const p = DB.get('pedidos', d.id); DB.put('pedidos', { ...p, estado: 'pendiente' }); render(); };
+ACT.editarPedido = d => pedidoForm(DB.get('pedidos', d.id), true);
+ACT.agregarSena = d => {
+  const p = DB.get('pedidos', d.id);
+  const falta = totalDe(p) - senaDe(p);
+  openSheet('Agregar seña o abono', `
+    <p style="margin-top:0">Falta pagar <b>${M.fmt$(falta)}</b></p>
+    <label>¿Cuánto dejó?</label>${moneyInput('asM', '')}
+    <div class="chips mt" id="asMe">${['efectivo', 'transferencia', 'tarjeta'].map((k, i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${k}">${M.PAGOS[k].icon} ${M.PAGOS[k].nombre}</button>`).join('')}</div>
+    <button class="btn ok block mt" id="asOk">Guardar</button>`, {
+    focus: 'asM',
+    mount: el => el.querySelector('#asOk').addEventListener('click', () => {
+      const m = num('asM');
+      if (!(m > 0)) return toast('Escribe el monto');
+      if (m > falta) return toast('Es más de lo que falta');
+      DB.put('pedidos', { ...p, senas: [...(p.senas || []), { ts: Date.now(), dia: M.hoy(), monto: m, medio: el.querySelector('#asMe .on').dataset.v, userId: state.user }] });
+      closeSheet(); render(); done('Seña guardada', M.fmt$(m));
+    }),
+  });
+};
+ACT.cancelarPedido = d => {
+  const p = DB.get('pedidos', d.id);
+  const sena = senaDe(p);
+  openSheet('¿Cancelar el pedido?', `
+    <p style="margin-top:0">${esc(nomCli(p))} · ${M.fmt$(totalDe(p))}</p>
+    ${sena ? `<p>Dejó una seña de <b>${M.fmt$(sena)}</b>. ¿Qué pasa con esa plata?</p>
+      <button class="btn block mb" id="cpDev">Se le devolvió (sale de la caja de hoy)</button>
+      <button class="btn block mb" id="cpQueda">Se queda con nosotros</button>`
+    : '<button class="btn danger block" id="cpQueda">Sí, cancelar</button>'}
+    <button class="btn ghost block" data-act="closeSheet">Volver</button>`, {
+    mount: el => {
+      const cancelar = dev => {
+        DB.put('pedidos', { ...p, estado: 'cancelado', canceladoTs: Date.now(), canceladoPor: state.user, senaDevuelta: dev });
+        if (dev) DB.put('salidas', { ts: Date.now(), dia: M.hoy(), motivo: 'otro', monto: sena, detalle: 'Devolución seña pedido ' + nomCli(p), userId: state.user });
+        closeSheet(); render(); toast('Pedido cancelado');
+      };
+      el.querySelector('#cpDev')?.addEventListener('click', () => cancelar(true));
+      el.querySelector('#cpQueda').addEventListener('click', () => cancelar(false));
+    },
+  });
+};
+ACT.entregarPedido = d => {
+  const p = DB.get('pedidos', d.id);
+  state.cart = p.items.map(l => ({ ...l }));
+  state.pedidoEntrega = p.id;
+  state.armandoPedido = false;
+  go('vender', {}, false);
+  setTimeout(() => ACT.cobrar(), 50);
+};
+
+// Medida especial (madera que no está en la lista)
+ACT.especial = d => {
+  const largo = d.largo || M.LARGOS[0];
+  openSheet('Medida especial', `
+    <p class="muted" style="margin-top:0">Para madera que no está en la lista (se agrega solo a esta venta o pedido).</p>
+    <label>Tipo</label><div class="chips" id="esT">${Object.entries(M.TIPOS).map(([k, n], i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${k}">${n}</button>`).join('')}</div>
+    <div class="row"><div class="grow"><label>Grosor</label><input id="esG" inputmode="decimal" placeholder="1"></div><div style="padding-top:40px;font-size:1.4rem">×</div><div class="grow"><label>Ancho</label><input id="esA" inputmode="decimal" placeholder="12"></div></div>
+    <label>Largo</label><div class="chips" id="esL">${M.LARGOS.map(l => `<button class="${l === largo ? 'on' : ''}" data-act="chip" data-v="${l}">${l} m</button>`).join('')}</div>
+    <label>Calidad</label><div class="chips" id="esC">${[['primera', 'De primera'], ['segunda', 'Segunda'], ['', 'Sin calidad']].map(([k, n], i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${k}">${n}</button>`).join('')}</div>
+    <div class="row"><div style="width:120px"><label>Cantidad</label><input id="esQ" inputmode="numeric" value="1"></div><div class="grow"><label>Precio c/u</label>${moneyInput('esP', '')}</div></div>
+    <button class="btn primary block mt" id="esOk">Agregar</button>`, {
+    focus: 'esG',
+    mount: el => el.querySelector('#esOk').addEventListener('click', () => {
+      const g = num('esG'), a = num('esA'), q = num('esQ'), pr = num('esP');
+      if (!(g > 0 && a > 0)) return toast('Escribe la medida');
+      if (!(q > 0)) return toast('Escribe la cantidad');
+      if (!(pr >= 0)) return toast('Escribe el precio');
+      const prod = { id: null, kind: 'madera', tipo: el.querySelector('#esT .on').dataset.v, grosor: g, ancho: a, largo: el.querySelector('#esL .on').dataset.v, calidad: el.querySelector('#esC .on').dataset.v };
+      state.cart.push({ ...M.lineaDesdeProducto(prod, q, pr), especial: true });
+      closeSheet(); render(); toast('Agregado');
+    }),
+  });
+};

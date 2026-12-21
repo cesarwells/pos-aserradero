@@ -1,0 +1,240 @@
+// Almacenamiento local + sincronización con la nube (Supabase, opcional).
+// Todo se guarda como "registros": { col, id, data }. Funciona sin internet y
+// sube los cambios cuando vuelve la conexión.
+
+const LS_DATA = 'pos_aserradero_datos_v1';
+const LS_OUTBOX = 'pos_aserradero_pendientes_v1';
+const LS_CURSOR = 'pos_aserradero_cursor_v1';
+const LS_CLOUD = 'pos_aserradero_nube_v1';
+
+export const COLS = ['productos', 'usuarios', 'clientes', 'ventas', 'abonos', 'salidas', 'cajas', 'gastos', 'compras', 'config', 'pedidos'];
+
+const db = {};
+for (const c of COLS) db[c] = new Map();
+
+let outbox = {}; // "col|id" -> {col,id,data}
+let cursor = '1970-01-01T00:00:00Z';
+const listeners = new Set();
+
+export const syncState = { enabled: false, online: navigator.onLine, lastOk: null, error: null, pushing: false };
+
+function load() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_DATA) || '{}');
+    for (const c of COLS) for (const r of raw[c] || []) db[c].set(r.id, r);
+    outbox = JSON.parse(localStorage.getItem(LS_OUTBOX) || '{}');
+    cursor = localStorage.getItem(LS_CURSOR) || cursor;
+  } catch (e) { console.error('No se pudo leer datos locales', e); }
+}
+
+let saveTimer = null;
+function persist() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(persistNow, 150);
+}
+function persistNow() {
+  const raw = {};
+  for (const c of COLS) raw[c] = [...db[c].values()];
+  try {
+    localStorage.setItem(LS_DATA, JSON.stringify(raw));
+    localStorage.setItem(LS_OUTBOX, JSON.stringify(outbox));
+    localStorage.setItem(LS_CURSOR, cursor);
+  } catch (e) { console.error('No se pudo guardar', e); }
+}
+window.addEventListener('pagehide', persistNow);
+
+function emit(info) { for (const fn of listeners) { try { fn(info); } catch (e) { console.error(e); } } }
+export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+
+export function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+// ---- API de datos ----
+export function all(col, includeDeleted = false) {
+  const out = [];
+  for (const r of db[col].values()) if (includeDeleted || !r._del) out.push(r);
+  return out;
+}
+export function get(col, id) {
+  const r = db[col].get(id);
+  return r && !r._del ? r : null;
+}
+export function put(col, rec) {
+  if (!rec.id) rec.id = uid();
+  rec._u = Date.now();
+  db[col].set(rec.id, rec);
+  outbox[col + '|' + rec.id] = { col, id: rec.id, data: rec };
+  persist();
+  emit({ local: true, col });
+  schedulePush();
+  return rec;
+}
+export function remove(col, id) {
+  const r = db[col].get(id);
+  if (!r) return;
+  put(col, { ...r, _del: true });
+}
+
+export function pendingCount() { return Object.keys(outbox).length; }
+
+// ---- Nube ----
+export function cloudConfig() {
+  try { return JSON.parse(localStorage.getItem(LS_CLOUD) || 'null'); } catch { return null; }
+}
+export function setCloudConfig(cfg) {
+  if (cfg) localStorage.setItem(LS_CLOUD, JSON.stringify(cfg));
+  else localStorage.removeItem(LS_CLOUD);
+  startSync();
+}
+
+function headers(cfg, extra = {}) {
+  const h = {
+    apikey: cfg.key,
+    'x-negocio': cfg.clave || '',
+    'Content-Type': 'application/json',
+    ...extra,
+  };
+  // Las claves antiguas (JWT) también van en Authorization; las nuevas
+  // "sb_publishable_..." solo en apikey.
+  if (cfg.key.startsWith('eyJ')) h.Authorization = 'Bearer ' + cfg.key;
+  return h;
+}
+
+let pushTimer = null;
+function schedulePush() {
+  if (!syncState.enabled) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(push, 300);
+}
+
+async function push() {
+  const cfg = cloudConfig();
+  if (!cfg || syncState.pushing) return;
+  const items = Object.values(outbox);
+  if (!items.length) return;
+  syncState.pushing = true;
+  try {
+    for (let i = 0; i < items.length; i += 200) {
+      const batch = items.slice(i, i + 200);
+      const res = await fetch(cfg.url.replace(/\/$/, '') + '/rest/v1/registros?on_conflict=col,id', {
+        method: 'POST',
+        headers: headers(cfg, { Prefer: 'resolution=merge-duplicates,return=minimal' }),
+        body: JSON.stringify(batch.map(b => ({ col: b.col, id: b.id, data: b.data }))),
+      });
+      if (!res.ok) throw new Error('Error ' + res.status + ': ' + (await res.text()).slice(0, 200));
+      for (const b of batch) {
+        const k = b.col + '|' + b.id;
+        // Solo se quita si no cambió mientras se subía
+        if (outbox[k] && outbox[k].data._u === b.data._u) delete outbox[k];
+      }
+    }
+    syncState.error = null;
+    syncState.lastOk = Date.now();
+    persist();
+  } catch (e) {
+    syncState.error = String(e.message || e);
+  } finally {
+    syncState.pushing = false;
+    emit({ sync: true });
+  }
+}
+
+async function pull() {
+  const cfg = cloudConfig();
+  if (!cfg) return;
+  // Se pide con 30 s de margen para no perder registros que llegaron al mismo tiempo.
+  const since = new Date(new Date(cursor).getTime() - 30000).toISOString();
+  let changed = false;
+  let maxSeen = cursor;
+  let offset = 0;
+  try {
+    for (;;) {
+      const url = cfg.url.replace(/\/$/, '') + '/rest/v1/registros?select=col,id,data,updated_at' +
+        '&updated_at=gt.' + encodeURIComponent(since) + '&order=updated_at.asc&limit=1000&offset=' + offset;
+      const res = await fetch(url, { headers: headers(cfg) });
+      if (!res.ok) throw new Error('Error ' + res.status + ': ' + (await res.text()).slice(0, 200));
+      const rows = await res.json();
+      for (const row of rows) {
+        if (row.updated_at > maxSeen) maxSeen = row.updated_at;
+        if (!db[row.col]) continue;
+        if (outbox[row.col + '|' + row.id]) continue; // cambio local pendiente gana
+        const cur = db[row.col].get(row.id);
+        if (!cur || cur._u !== row.data._u || JSON.stringify(cur) !== JSON.stringify(row.data)) {
+          db[row.col].set(row.id, row.data);
+          changed = true;
+        }
+      }
+      if (rows.length < 1000) break;
+      offset += 1000;
+    }
+    cursor = maxSeen;
+    syncState.error = null;
+    syncState.lastOk = Date.now();
+    persist();
+    if (changed) emit({ remote: true });
+    else emit({ sync: true });
+  } catch (e) {
+    syncState.error = String(e.message || e);
+    emit({ sync: true });
+  }
+}
+
+let pollTimer = null;
+async function tick() {
+  clearTimeout(pollTimer);
+  if (!syncState.enabled) return;
+  if (navigator.onLine) {
+    await push();
+    await pull();
+  }
+  pollTimer = setTimeout(tick, document.visibilityState === 'visible' ? 4000 : 30000);
+}
+
+export function startSync() {
+  const cfg = cloudConfig();
+  syncState.enabled = !!(cfg && cfg.url && cfg.key);
+  if (syncState.enabled) {
+    // Todo lo local que nunca se subió va a la cola
+    if (!localStorage.getItem(LS_CURSOR + '_inicial_' + cfg.url)) {
+      for (const c of COLS) for (const r of db[c].values()) outbox[c + '|' + r.id] = { col: c, id: r.id, data: r };
+      localStorage.setItem(LS_CURSOR + '_inicial_' + cfg.url, '1');
+      cursor = '1970-01-01T00:00:00Z';
+      persist();
+    }
+    tick();
+  } else {
+    clearTimeout(pollTimer);
+    emit({ sync: true });
+  }
+}
+
+export async function syncNow() { await tick(); }
+
+export async function testCloud(cfg) {
+  const res = await fetch(cfg.url.replace(/\/$/, '') + '/rest/v1/registros?select=id&limit=1', { headers: headers(cfg) });
+  if (!res.ok) throw new Error('Error ' + res.status + ': ' + (await res.text()).slice(0, 300));
+  return true;
+}
+
+window.addEventListener('online', () => { syncState.online = true; tick(); });
+window.addEventListener('offline', () => { syncState.online = false; emit({ sync: true }); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tick(); });
+
+// Respaldo
+export function exportAll() {
+  const raw = {};
+  for (const c of COLS) raw[c] = [...db[c].values()];
+  return raw;
+}
+export function importAll(raw) {
+  for (const c of COLS) for (const r of raw[c] || []) put(c, r);
+}
+export function wipeLocal() {
+  for (const c of COLS) db[c].clear();
+  outbox = {};
+  cursor = '1970-01-01T00:00:00Z';
+  persistNow();
+}
+
+load();

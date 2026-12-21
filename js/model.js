@@ -1,0 +1,260 @@
+// Reglas del negocio: nombres, pulgadas, deudas, caja e informe.
+import * as DB from './db.js';
+
+export const LARGOS = ['3,20', '4,10', '5,10'];
+export const TIPOS = { tabla: 'Tabla', tapa: 'Tapa', palo: 'Palo' };
+export const TIPOS_PL = { tabla: 'tablas', tapa: 'tapas', palo: 'palos' };
+export const CALIDADES = { primera: 'de primera', segunda: 'de segunda' };
+export const PAGOS = {
+  efectivo: { nombre: 'Efectivo', color: '#2e7d32', icon: '💵' },
+  transferencia: { nombre: 'Transferencia', color: '#1565c0', icon: '📲' },
+  tarjeta: { nombre: 'Tarjeta', color: '#6a1b9a', icon: '💳' },
+  fiado: { nombre: 'Fiado', color: '#e65100', icon: '📒' },
+};
+export const MOTIVOS_SALIDA = {
+  retiro: { nombre: 'Retiro del dueño', gasto: false },
+  compra: { nombre: 'Plata para compras', gasto: true },
+  anticipo: { nombre: 'Anticipo a trabajador', gasto: true },
+  repuestos: { nombre: 'Repuestos', gasto: true },
+  bencina: { nombre: 'Bencina', gasto: true },
+  otro: { nombre: 'Otro', gasto: true },
+};
+export const UNIDADES = { unidad: ['unidad', 'unidades'], palada: ['palada', 'paladas'], saco: ['saco', 'sacos'], lote: ['lote', 'lotes'] };
+export const ROLES = { admin: 'Administrador', encargado: 'Encargado', vendedor: 'Vendedor' };
+
+export const fmt$ = v => '$' + Math.round(Number(v) || 0).toLocaleString('es-CL');
+export const fmtN = v => {
+  const x = Math.round((Number(v) || 0) * 10) / 10;
+  return x.toLocaleString('es-CL', { maximumFractionDigits: 1 });
+};
+
+export function hoy(d = new Date()) {
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+export function fechaLarga(dia) {
+  const [y, m, d] = dia.split('-').map(Number);
+  const s = new Date(y, m - 1, d).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+export const hora = ts => new Date(ts).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+
+export const medida = p => `${fmtN(p.grosor)}×${fmtN(p.ancho)}`;
+export function pulgadasPieza(p) {
+  if (p.kind !== 'madera') return 0;
+  return (Number(p.grosor) * Number(p.ancho)) / 10;
+}
+export function nombreProducto(p, conLargo = false) {
+  if (p.kind !== 'madera') return p.nombre;
+  let s = `${TIPOS[p.tipo] || p.tipo} ${medida(p)}`;
+  if (p.calidad === 'primera') s += ' 1ª';
+  if (p.calidad === 'segunda') s += ' 2ª';
+  if (conLargo) s += ` · ${p.largo} m`;
+  return s;
+}
+export function nombreLinea(it) {
+  // "30 tapas 1×4 de primera"
+  if (it.kind === 'madera') {
+    const t = it.cantidad === 1 ? (TIPOS[it.tipo] || it.tipo).toLowerCase() : (TIPOS_PL[it.tipo] || it.tipo);
+    let s = `${fmtN(it.cantidad)} ${t} ${fmtN(it.grosor)}×${fmtN(it.ancho)}`;
+    if (it.calidad) s += ' ' + CALIDADES[it.calidad];
+    return s;
+  }
+  const u = UNIDADES[it.unidad] || UNIDADES.unidad;
+  const un = it.cantidad === 1 ? u[0] : u[1];
+  if (it.unidad === 'unidad') return `${fmtN(it.cantidad)} ${it.nombre}`;
+  return `${fmtN(it.cantidad)} ${un} de ${it.nombre.toLowerCase()}`;
+}
+
+export function lineaDesdeProducto(p, cantidad, precio, despacho = 0) {
+  return {
+    productoId: p.id, kind: p.kind, tipo: p.tipo, grosor: p.grosor, ancho: p.ancho, largo: p.largo,
+    calidad: p.calidad || '', nombre: nombreProducto(p), unidad: p.unidad || 'unidad',
+    cantidad, precio, despacho: Number(despacho) || 0,
+    pulgadas: pulgadasPieza(p) * cantidad,
+    total: Math.round(cantidad * precio + (Number(despacho) || 0)),
+  };
+}
+
+// ---- Clientes / fiado ----
+export function deudaCliente(clienteId) {
+  let deuda = 0, pendiente = 0;
+  for (const v of DB.all('ventas')) if (!v.anulada && v.pago === 'fiado' && v.clienteId === clienteId) deuda += v.total;
+  for (const a of DB.all('abonos')) {
+    if (a.clienteId !== clienteId || a.estado === 'rechazado') continue;
+    if (a.estado === 'confirmado') deuda -= a.monto; else pendiente += a.monto;
+  }
+  return { deuda, pendiente };
+}
+export function deudaTotal() {
+  let t = 0;
+  for (const c of DB.all('clientes')) t += Math.max(0, deudaCliente(c.id).deuda);
+  return t;
+}
+
+// ---- Caja del día ----
+export function datosDia(dia) {
+  const ventas = DB.all('ventas').filter(v => v.dia === dia && !v.anulada).sort((a, b) => a.ts - b.ts);
+  const abonos = DB.all('abonos').filter(a => a.dia === dia && a.estado !== 'rechazado');
+  const salidas = DB.all('salidas').filter(s => s.dia === dia).sort((a, b) => a.ts - b.ts);
+  const caja = DB.get('cajas', dia);
+  const porPago = { efectivo: 0, transferencia: 0, tarjeta: 0, fiado: 0 };
+  let total = 0;
+  for (const v of ventas) { porPago[v.pago] = (porPago[v.pago] || 0) + v.total; total += v.total; }
+  const abonoEf = abonos.filter(a => a.medio === 'efectivo').reduce((s, a) => s + a.monto, 0);
+  const abonoOtros = abonos.filter(a => a.medio !== 'efectivo').reduce((s, a) => s + a.monto, 0);
+  const totalSalidas = salidas.reduce((s, x) => s + x.monto, 0);
+  // Señas de pedidos recibidas este día
+  const senas = [];
+  for (const p of DB.all('pedidos')) for (const s of p.senas || []) if (s.dia === dia) senas.push({ ...s, pedido: p });
+  const senaEf = senas.filter(s => s.medio === 'efectivo').reduce((t, s) => t + s.monto, 0);
+  const senaOtros = senas.filter(s => s.medio !== 'efectivo').reduce((t, s) => t + s.monto, 0);
+  const sencillo = caja ? Number(caja.sencillo) || 0 : 0;
+  const esperado = sencillo + porPago.efectivo + abonoEf + senaEf - totalSalidas;
+  const contado = caja && caja.cerrada ? Number(caja.conteo) || 0 : null;
+  return { dia, ventas, abonos, salidas, caja, senas, senaEf, senaOtros, porPago, total, abonoEf, abonoOtros, totalSalidas, sencillo, esperado, contado, diferencia: contado == null ? null : contado - esperado };
+}
+
+// Agrupa líneas de venta: por largo (madera) y otros
+export function agrupar(ventas) {
+  const porLargo = {}; // largo -> {key -> linea acumulada}
+  const otros = {};
+  let despacho = 0;
+  for (const v of ventas) for (const it of v.items) {
+    despacho += it.despacho || 0;
+    if (it.kind === 'madera') {
+      const L = it.largo || '?';
+      porLargo[L] = porLargo[L] || {};
+      const k = [it.tipo, it.grosor, it.ancho, it.calidad].join('|');
+      const acc = porLargo[L][k] || (porLargo[L][k] = { ...it, cantidad: 0, pulgadas: 0, total: 0 });
+      acc.cantidad += it.cantidad; acc.pulgadas += it.pulgadas; acc.total += it.total;
+    } else {
+      const k = it.nombre + '|' + it.unidad;
+      const acc = otros[k] || (otros[k] = { ...it, cantidad: 0, total: 0 });
+      acc.cantidad += it.cantidad; acc.total += it.total;
+    }
+  }
+  const largos = Object.keys(porLargo).sort((a, b) => parseFloat(a.replace(',', '.')) - parseFloat(b.replace(',', '.')));
+  const bloques = largos.map(L => {
+    const lineas = Object.values(porLargo[L]).sort(ordenProductos);
+    return { largo: L, lineas, pulgadas: lineas.reduce((s, x) => s + x.pulgadas, 0), piezas: lineas.reduce((s, x) => s + x.cantidad, 0), total: lineas.reduce((s, x) => s + x.total, 0) };
+  });
+  return { bloques, otros: Object.values(otros), despacho };
+}
+
+export function informeTexto(dia) {
+  const cfg = DB.get('config', 'config') || {};
+  const d = datosDia(dia);
+  const g = agrupar(d.ventas);
+  const usuarios = Object.fromEntries(DB.all('usuarios', true).map(u => [u.id, u.nombre]));
+  const L = [];
+  L.push(`*${cfg.negocio || 'Aserradero'} · Informe del día*`);
+  L.push(fechaLarga(dia));
+  L.push('');
+  if (!d.ventas.length) L.push('_Hoy no hubo ventas._', '');
+  for (const b of g.bloques) {
+    L.push(`*${b.largo} m*`);
+    for (const it of b.lineas) L.push('• ' + nombreLinea(it));
+    L.push(`Total: ${fmtN(b.pulgadas)} pulgadas (${fmtN(b.piezas)} piezas)`);
+    L.push('');
+  }
+  if (g.otros.length) {
+    L.push('*Otros productos*');
+    for (const it of g.otros) L.push('• ' + nombreLinea(it));
+    if (g.despacho) L.push(`• Despachos: ${fmt$(g.despacho)}`);
+    L.push('');
+  }
+  const pagos = { ...d.porPago };
+  for (const s of d.senas) pagos[s.medio] = (pagos[s.medio] || 0) + s.monto;
+  L.push(`*Total vendido: ${fmt$(d.total + d.senaEf + d.senaOtros)}*`);
+  for (const k of Object.keys(PAGOS)) if (pagos[k]) L.push(`${PAGOS[k].nombre}: ${fmt$(pagos[k])}`);
+  if (d.senas.length) L.push('_(incluye señas de pedidos)_');
+  L.push('');
+  if (d.senas.length) {
+    L.push('*Señas de pedidos recibidas*');
+    for (const s of d.senas) { const c = DB.get('clientes', s.pedido.clienteId); L.push(`• ${c ? c.nombre : 'Cliente'}: ${fmt$(s.monto)} (${PAGOS[s.medio]?.nombre || s.medio})`); }
+    L.push('');
+  }
+  const peds = DB.all('pedidos');
+  const nuevos = peds.filter(p => hoy(new Date(p.ts)) === dia && p.estado !== 'cancelado');
+  const entregados = peds.filter(p => p.estado === 'entregado' && p.entregadoTs && hoy(new Date(p.entregadoTs)) === dia);
+  const activos = peds.filter(p => p.estado === 'pendiente' || p.estado === 'listo');
+  const atrasados = activos.filter(p => p.entrega && p.entrega < hoy());
+  if (nuevos.length || entregados.length || activos.length) {
+    L.push('*Pedidos*');
+    if (nuevos.length) L.push(`• Nuevos hoy: ${nuevos.length} (${nuevos.map(p => DB.get('clientes', p.clienteId)?.nombre || 'Cliente').join(', ')})`);
+    if (entregados.length) L.push(`• Entregados hoy: ${entregados.length}`);
+    L.push(`• Pendientes: ${activos.length}${atrasados.length ? ` (⚠️ ${atrasados.length} atrasados)` : ''}`);
+    L.push('');
+  }
+
+  const fiados = d.ventas.filter(v => v.pago === 'fiado');
+  if (fiados.length) {
+    L.push('*Fiado hoy*');
+    const porCli = {};
+    for (const v of fiados) porCli[v.clienteId] = (porCli[v.clienteId] || 0) + v.total;
+    for (const [cid, m] of Object.entries(porCli)) { const c = DB.get('clientes', cid); L.push(`• ${c ? c.nombre : 'Cliente'}: ${fmt$(m)}`); }
+    L.push('');
+  }
+  if (d.abonos.length) {
+    L.push('*Pagos de fiado recibidos*');
+    for (const a of d.abonos) { const c = DB.get('clientes', a.clienteId); L.push(`• ${c ? c.nombre : 'Cliente'}: ${fmt$(a.monto)} (${PAGOS[a.medio]?.nombre || a.medio}${a.estado === 'pendiente' ? ', por confirmar' : ''})`); }
+    L.push('');
+  }
+  L.push(`*Deuda total de clientes: ${fmt$(deudaTotal())}*`);
+  L.push('');
+  if (d.salidas.length) {
+    L.push('*Salidas de plata*');
+    for (const s of d.salidas) L.push(`• ${MOTIVOS_SALIDA[s.motivo]?.nombre || s.motivo}${s.detalle ? ' (' + s.detalle + ')' : ''}: ${fmt$(s.monto)}`);
+    L.push(`Total salidas: ${fmt$(d.totalSalidas)}`);
+    L.push('');
+  }
+  L.push('*Caja (efectivo)*');
+  L.push(`Sencillo inicial: ${fmt$(d.sencillo)}`);
+  L.push(`+ Ventas en efectivo: ${fmt$(d.porPago.efectivo)}`);
+  if (d.abonoEf) L.push(`+ Pagos de fiado en efectivo: ${fmt$(d.abonoEf)}`);
+  if (d.senaEf) L.push(`+ Señas en efectivo: ${fmt$(d.senaEf)}`);
+  if (d.totalSalidas) L.push(`− Salidas: ${fmt$(d.totalSalidas)}`);
+  L.push(`= Debería haber: ${fmt$(d.esperado)}`);
+  if (d.contado != null) {
+    L.push(`Se contó: ${fmt$(d.contado)}`);
+    if (d.diferencia === 0) L.push('✅ Cuadra perfecto');
+    else L.push(`${d.diferencia > 0 ? '⬆️ Sobran' : '⚠️ Faltan'} ${fmt$(Math.abs(d.diferencia))}`);
+  }
+  L.push('');
+  const porVend = {};
+  for (const v of d.ventas) { const k = v.userId; porVend[k] = porVend[k] || { n: 0, t: 0 }; porVend[k].n++; porVend[k].t += v.total; }
+  if (Object.keys(porVend).length) {
+    L.push('*Por vendedor*');
+    for (const [uid, x] of Object.entries(porVend)) L.push(`• ${usuarios[uid] || '¿?'}: ${fmt$(x.t)} (${x.n} ${x.n === 1 ? 'venta' : 'ventas'})`);
+    L.push('');
+  }
+  const acabando = DB.all('productos').filter(p => p.acabando && p.activo !== false);
+  if (acabando.length) {
+    L.push('*Se está acabando*');
+    for (const p of acabando) L.push('• ' + nombreProducto(p, true));
+    L.push('');
+  }
+  return L.join('\n').trim();
+}
+
+// Más vendidos (últimos 30 días), por cantidad de ventas
+export function masVendidos(limit = 12) {
+  const desde = Date.now() - 30 * 86400000;
+  const cuenta = {};
+  for (const v of DB.all('ventas')) {
+    if (v.anulada || v.ts < desde) continue;
+    for (const it of v.items) cuenta[it.productoId] = (cuenta[it.productoId] || 0) + 1;
+  }
+  const prods = DB.all('productos').filter(p => p.activo !== false);
+  const fijos = prods.filter(p => p.destacado).sort((a, b) => (a.orden || 0) - (b.orden || 0));
+  const auto = prods.filter(p => !p.destacado && cuenta[p.id]).sort((a, b) => cuenta[b.id] - cuenta[a.id]);
+  return [...fijos, ...auto].slice(0, Math.max(limit, fijos.length));
+}
+
+export function ordenProductos(a, b) {
+  if (a.kind !== b.kind) return a.kind === 'madera' ? -1 : 1;
+  if (a.kind !== 'madera') return (a.orden || 0) - (b.orden || 0) || a.nombre.localeCompare(b.nombre);
+  const t = ['tabla', 'tapa', 'palo'];
+  return t.indexOf(a.tipo) - t.indexOf(b.tipo) || a.grosor - b.grosor || a.ancho - b.ancho || (a.calidad || '').localeCompare(b.calidad || '');
+}

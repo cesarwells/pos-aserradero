@@ -1,0 +1,499 @@
+// App principal: entrada, inicio de sesión, pantalla de vender y cobro.
+import * as DB from './db.js';
+import * as M from './model.js';
+import { productSVG } from './icons.js';
+import { state, SCREENS, ACT, esc, $, val, num, me, can, toast, done, openSheet, closeSheet, sheetOpen, go, render, setRender, moneyInput, avatar, confirmSheet } from './ui.js';
+import './screens.js';
+import './admin.js';
+import { pedidoDesdeCarro, senaDe } from './pedidos.js';
+
+const LS_USER = 'pos_aserradero_usuario';
+
+// ---------- Conexión por enlace (#c=...) ----------
+(function readLink() {
+  const m = location.hash.match(/[#&]c=([^&]+)/);
+  if (!m) return;
+  try {
+    const cfg = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1])))));
+    if (cfg.url && cfg.key) { DB.setCloudConfig(cfg); setTimeout(() => toast('✔ Celular conectado a la nube'), 400); }
+  } catch (e) { console.error(e); }
+  history.replaceState(null, '', location.pathname + location.search);
+})();
+
+state.user = localStorage.getItem(LS_USER);
+if (state.user && !DB.get('usuarios', state.user)) state.user = null;
+
+// ---------- Render general ----------
+function syncLabel() {
+  const s = DB.syncState;
+  if (!s.enabled) return '';
+  const pend = DB.pendingCount();
+  if (!navigator.onLine) return `<span class="sync" title="Sin internet">📴 Sin internet${pend ? ' · ' + pend + ' por subir' : ''}</span>`;
+  if (s.error) return `<span class="sync" title="${esc(s.error)}">⚠️ Sin conexión</span>`;
+  if (pend) return '<span class="sync">⏳ Subiendo…</span>';
+  return '<span class="sync">☁️ Al día</span>';
+}
+
+function tabs() {
+  const pendientes = can('pagos') ? DB.all('abonos').filter(a => a.estado === 'pendiente').length : 0;
+  const t = [
+    ['vender', '🪵', 'Vender'],
+    ['pedidos', '📋', 'Pedidos', DB.all('pedidos').filter(p => (p.estado === 'pendiente' || p.estado === 'listo') && p.entrega && p.entrega <= M.hoy()).length],
+    ['fiados', '📒', 'Fiados', pendientes],
+    ['caja', '💰', 'Caja'],
+    ['mas', '☰', 'Más'],
+  ];
+  const root = { vender: 'vender', pedidos: 'pedidos', pedido: 'pedidos', fiados: 'fiados', cliente: 'fiados', caja: 'caja', cierre: 'caja' }[state.screen] || 'mas';
+  return `<nav class="tabs">${t.map(([k, ic, n, b]) => `<button data-act="tab" data-to="${k}" class="${root === k ? 'on' : ''}"><span class="ic">${ic}</span>${n}${b ? `<span class="badge">${b}</span>` : ''}</button>`).join('')}</nav>`;
+}
+
+function renderApp() {
+  const app = document.getElementById('app');
+  const u = me();
+  if (!DB.all('usuarios').length) { app.innerHTML = SCREENS.setup(); return; }
+  if (!u) { app.innerHTML = SCREENS.login(); return; }
+  const scr = SCREENS[state.screen] || SCREENS.vender;
+  const out = scr(state.params) || {};
+  const isRoot = ['vender', 'pedidos', 'fiados', 'caja', 'mas'].includes(state.screen);
+  app.innerHTML = `
+    <header class="topbar">
+      ${isRoot ? '' : '<button class="back" data-act="back" aria-label="Volver">‹</button>'}
+      <h1>${out.title || ''}</h1>
+      ${syncLabel()}
+      <button class="who" data-act="go" data-to="mas">${avatar(u)}<span>${esc(u.nombre.split(' ')[0])}</span></button>
+    </header>
+    <main class="main">${out.html || ''}</main>
+    ${out.after || ''}
+    ${tabs()}`;
+  if (out.mount) out.mount(app);
+}
+setRender(renderApp);
+
+DB.onChange(info => {
+  if (info.local) return; // los cambios locales ya redibujan
+  // No redibujar mientras alguien escribe en la pantalla principal
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('#app') && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) {
+    if (info.remote) pendingRender = true;
+    return;
+  }
+  if (info.remote || info.sync) render();
+});
+let pendingRender = false;
+document.addEventListener('focusout', () => { if (pendingRender) { pendingRender = false; setTimeout(render, 50); } });
+
+// ---------- Primera vez ----------
+SCREENS.setup = () => `
+  <div class="login">
+    ${logo()}
+    <h1>Bienvenido</h1>
+    <p class="center" style="opacity:.85;max-width:420px">Vamos a dejar lista la app en 1 minuto.</p>
+    <div class="card mt">
+      <h2>Crear administrador</h2>
+      <label>Nombre del negocio</label><input id="sNeg" placeholder="Ej: Aserradero San José" autocomplete="off">
+      <label>Tu nombre</label><input id="sNom" placeholder="Tu nombre" autocomplete="off">
+      <label>Clave de 4 números <small>(para entrar)</small></label><input id="sPin" type="password" inputmode="numeric" maxlength="4" placeholder="••••">
+      <label>Repite la clave</label><input id="sPin2" type="password" inputmode="numeric" maxlength="4" placeholder="••••">
+      <button class="btn primary block mt" data-act="crearAdmin">Empezar</button>
+    </div>
+    <div class="card">
+      <p style="margin-top:0"><b>¿La app ya está funcionando en otro celular?</b><br><span class="muted">Pide al administrador que te mande el enlace de conexión por WhatsApp y ábrelo en este celular.</span></p>
+      <button class="btn block" data-act="nubeForm">Conectar a la nube a mano</button>
+    </div>
+  </div>`;
+ACT.crearAdmin = () => {
+  const nombre = val('sNom'), pin = val('sPin'), pin2 = val('sPin2'), neg = val('sNeg');
+  if (!nombre) return toast('Escribe tu nombre');
+  if (!/^\d{4}$/.test(pin)) return toast('La clave debe tener 4 números');
+  if (pin !== pin2) return toast('Las claves no son iguales');
+  const u = DB.put('usuarios', { nombre, pin, rol: 'admin', color: '#8a4b1f' });
+  DB.put('config', { id: 'config', ...(DB.get('config', 'config') || {}), negocio: neg || 'Aserradero', destinatarios: [], horaCierre: '19:00' });
+  login(u.id);
+  toast('¡Listo! Ahora agrega tus productos en Más → Productos');
+};
+
+function logo() {
+  return `<svg class="logo" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="#f2cf98" stroke="#fff" stroke-width="4"/>
+    ${[38, 30, 22, 14, 7].map((r, i) => `<circle cx="50" cy="50" r="${r}" fill="none" stroke="#b97b3c" stroke-width="${2 + (i % 2)}" opacity=".7"/>`).join('')}
+    <circle cx="50" cy="50" r="3" fill="#8a4b1f"/></svg>`;
+}
+
+// ---------- Entrar ----------
+let pinUser = null, pinBuf = '';
+SCREENS.login = () => {
+  const cfg = DB.get('config', 'config') || {};
+  const users = DB.all('usuarios').filter(u => u.activo !== false).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  if (pinUser) {
+    const u = DB.get('usuarios', pinUser);
+    return `<div class="login">
+      ${avatar(u, true)}
+      <h1>Hola, ${esc(u.nombre)}</h1>
+      <p style="opacity:.85">Escribe tu clave</p>
+      <div class="pin-dots" id="dots">${[0, 1, 2, 3].map(i => `<span class="${i < pinBuf.length ? 'f' : ''}"></span>`).join('')}</div>
+      <div class="pinpad">
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-act="pin" data-n="${n}">${n}</button>`).join('')}
+        <button data-act="pinBack" style="font-size:1rem">Volver</button>
+        <button data-act="pin" data-n="0">0</button>
+        <button data-act="pinDel" aria-label="Borrar">⌫</button>
+      </div>
+    </div>`;
+  }
+  return `<div class="login">
+    ${logo()}
+    <h1>${esc(cfg.negocio || 'Aserradero')}</h1>
+    <p style="opacity:.85;font-size:1.15rem">¿Quién eres?</p>
+    <div class="users">${users.map(u => `<button data-act="pickUser" data-id="${u.id}">${avatar(u, true)}${esc(u.nombre)}</button>`).join('')}</div>
+    ${DB.syncState.enabled ? `<p class="small" style="opacity:.75;margin-top:24px">${DB.syncState.error ? '⚠️ No se pudo conectar a la nube' : '☁️ Conectado a la nube'}</p>` : ''}
+  </div>`;
+};
+ACT.pickUser = d => { pinUser = d.id; pinBuf = ''; render(); };
+ACT.pinBack = () => { pinUser = null; pinBuf = ''; render(); };
+ACT.pinDel = () => { pinBuf = pinBuf.slice(0, -1); render(); };
+ACT.pin = d => {
+  if (pinBuf.length >= 4) return;
+  pinBuf += d.n;
+  render();
+  if (pinBuf.length === 4) {
+    const u = DB.get('usuarios', pinUser);
+    if (u && u.pin === pinBuf) { setTimeout(() => login(u.id), 120); }
+    else setTimeout(() => { pinBuf = ''; render(); const el = $('#dots'); if (el) el.classList.add('shake'); if (navigator.vibrate) navigator.vibrate([80, 40, 80]); }, 200);
+  }
+};
+function login(id) {
+  state.user = id;
+  localStorage.setItem(LS_USER, id);
+  pinUser = null; pinBuf = '';
+  state.screen = 'vender'; state.history = [];
+  render();
+}
+ACT.logout = () => {
+  state.user = null; state.cart = [];
+  localStorage.removeItem(LS_USER);
+  closeSheet(); render();
+};
+
+// ---------- Vender ----------
+function tile(p, showLargo = false) {
+  const enCarro = state.cart.filter(l => l.productoId === p.id).reduce((s, l) => s + l.cantidad, 0);
+  const precio = p.precio ? M.fmt$(p.precio) : '<span class="muted small">Precio a convenir</span>';
+  let nm, sub = '';
+  if (p.kind === 'madera') {
+    nm = `${M.TIPOS[p.tipo]} ${M.medida(p)}`;
+    sub = p.calidad === 'primera' ? 'De primera' : p.calidad === 'segunda' ? 'Segunda (canto muerto)' : '';
+  } else {
+    nm = esc(p.nombre);
+    sub = p.unidad && p.unidad !== 'unidad' ? 'Por ' + M.UNIDADES[p.unidad][0] : '';
+  }
+  return `<button class="tile" data-act="pick" data-id="${p.id}">
+    ${showLargo && p.kind === 'madera' ? `<span class="lg">${p.largo} m</span>` : ''}
+    ${enCarro ? `<span class="q">${M.fmtN(enCarro)}</span>` : ''}
+    ${p.acabando ? '<span class="ac" title="Se está acabando">⚠️</span>' : ''}
+    ${productSVG(p, 92)}
+    <div class="nm">${nm}</div>${sub ? `<div class="sub">${sub}</div>` : ''}
+    <div class="pr">${precio}</div>
+  </button>`;
+}
+
+function banners() {
+  let h = '';
+  const dia = M.hoy();
+  const caja = DB.get('cajas', dia);
+  const cfg = DB.get('config', 'config') || {};
+  if (!caja) h += `<div class="banner warn"><span style="font-size:1.6rem">🔓</span><div class="grow">La caja de hoy no está abierta</div><button class="btn sm primary" data-act="abrirCaja">Abrir caja</button></div>`;
+  else if (caja.cerrada) h += `<div class="banner info"><span style="font-size:1.6rem">🔒</span><div class="grow">El día ya se cerró. Si vendes algo más, vuelve a enviar el informe.</div></div>`;
+  else if (cfg.horaCierre) {
+    const [hh, mm] = cfg.horaCierre.split(':').map(Number);
+    const n = new Date();
+    if (n.getHours() * 60 + n.getMinutes() >= hh * 60 + mm) h += `<div class="banner warn"><span style="font-size:1.6rem">⏰</span><div class="grow">Ya son más de las ${esc(cfg.horaCierre)}. No olvides cerrar el día.</div><button class="btn sm primary" data-act="go" data-to="caja">Cerrar</button></div>`;
+  }
+  const pv = DB.all('pedidos').filter(p => (p.estado === 'pendiente' || p.estado === 'listo') && p.entrega && p.entrega <= dia);
+  if (pv.length) {
+    const atr = pv.filter(p => p.entrega < dia).length;
+    h += `<div class="banner info"><span style="font-size:1.6rem">📋</span><div class="grow">${pv.length === 1 ? '1 pedido' : pv.length + ' pedidos'} para entregar hoy${atr ? ` (${atr} atrasado${atr > 1 ? 's' : ''})` : ''}</div><button class="btn sm" data-act="tab" data-to="pedidos">Ver</button></div>`;
+  }
+  if (state.armandoPedido) h += `<div class="banner ok"><span style="font-size:1.6rem">📋</span><div class="grow">Armando un pedido: elige los productos y toca "Guardar pedido".</div><button class="btn sm danger" data-act="salirPedido">Salir</button></div>`;
+  if (state.pedidoEntrega) {
+    const pe = DB.get('pedidos', state.pedidoEntrega);
+    const cl = pe && DB.get('clientes', pe.clienteId);
+    h += `<div class="banner ok"><span style="font-size:1.6rem">📦</span><div class="grow">Entregando pedido de ${esc(cl?.nombre || '')}. Revisa y toca Cobrar.</div><button class="btn sm danger" data-act="cancelEntrega">Salir</button></div>`;
+  }
+  if (can('pagos')) {
+    const pend = DB.all('abonos').filter(a => a.estado === 'pendiente').length;
+    if (pend) h += `<div class="banner info"><span style="font-size:1.6rem">🔔</span><div class="grow">${pend === 1 ? 'Hay 1 pago de fiado' : `Hay ${pend} pagos de fiado`} por confirmar</div><button class="btn sm" data-act="tab" data-to="fiados">Ver</button></div>`;
+  }
+  return h;
+}
+
+SCREENS.vender = () => {
+  const prods = DB.all('productos').filter(p => p.activo !== false);
+  const tabsV = [['top', '⭐ Más vendidos'], ...M.LARGOS.map(l => [l, l + ' m']), ['otros', 'Otros'], ['buscar', '🔍 Buscar']];
+  let body = '';
+  if (!prods.length) {
+    body = `<div class="card center" style="padding:28px">
+      <div style="font-size:3rem">🪵</div>
+      <h2>Todavía no hay productos</h2>
+      ${can('admin') ? `<p class="muted">Agrega tus maderas y otros productos. Puedes crear muchas medidas de una vez.</p>
+        <div class="btns" style="max-width:420px;margin:0 auto"><button class="btn primary" data-act="go" data-to="productos">Agregar productos</button></div>
+        <p class="small muted mt">¿Solo quieres probar? <a href="#" data-act="cargarEjemplo">Cargar productos de ejemplo</a> (se pueden borrar después)</p>`
+    : '<p class="muted">Pídele al administrador que agregue los productos.</p>'}
+    </div>`;
+  } else {
+    const t = state.venderTab;
+    let list = [];
+    if (t === 'top') {
+      list = M.masVendidos(12);
+      if (!list.length) body = `<div class="card muted">Aquí aparecerán los productos que más se venden. Mientras, elige un largo arriba${can('admin') ? ' o marca productos con ⭐ en Más → Productos' : ''}.</div>`;
+      else body = `<div class="grid">${list.map(p => tile(p, true)).join('')}</div>`;
+    } else if (t === 'otros') {
+      list = prods.filter(p => p.kind !== 'madera').sort(M.ordenProductos);
+      body = list.length ? `<div class="grid">${list.map(p => tile(p)).join('')}</div>` : '<div class="card muted">No hay otros productos.</div>';
+    } else if (t === 'buscar') {
+      const q = state.buscar.toLowerCase().replace(/\s/g, '').replace('*', 'x').replace('×', 'x');
+      body = `<input id="qBuscar" placeholder="Ej: 2x5, tapa, aserrín…" value="${esc(state.buscar)}" autocomplete="off" style="margin-bottom:12px">`;
+      if (q) {
+        list = prods.filter(p => (M.nombreProducto(p, true) + ' ' + (p.kind === 'madera' ? `${p.grosor}x${p.ancho}` : '')).toLowerCase().replace(/\s/g, '').replace(/×/g, 'x').includes(q)).sort(M.ordenProductos);
+        body += list.length ? `<div class="grid" id="resBuscar">${list.slice(0, 60).map(p => tile(p, true)).join('')}</div>` : '<div class="card muted" id="resBuscar">No se encontró nada.</div>';
+      } else body += '<div id="resBuscar"></div>';
+      body += '<button class="btn block mt" data-act="especial">✏️ ¿No está? Vender una medida especial</button>';
+    } else {
+      list = prods.filter(p => p.kind === 'madera' && p.largo === t);
+      const grosores = [...new Set(list.map(p => p.grosor))].sort((a, b) => a - b);
+      const tipos = ['tabla', 'tapa', 'palo'].filter(x => list.some(p => p.tipo === x));
+      if (state.venderGrosor !== 'todos' && !grosores.includes(Number(state.venderGrosor))) state.venderGrosor = 'todos';
+      if (tipos.length > 1 || grosores.length > 1) {
+        body += `<div class="chips">
+          ${tipos.length > 1 ? `<button class="${state.venderTipo === 'todos' ? 'on' : ''}" data-act="fTipo" data-v="todos">Todo</button>${tipos.map(x => `<button class="${state.venderTipo === x ? 'on' : ''}" data-act="fTipo" data-v="${x}">${M.TIPOS[x]}s</button>`).join('')}` : ''}
+          ${grosores.length > 1 ? `<span style="width:10px"></span><button class="${state.venderGrosor === 'todos' ? 'on' : ''}" data-act="fGrosor" data-v="todos">Todos</button>${grosores.map(g => `<button class="${String(state.venderGrosor) === String(g) ? 'on' : ''}" data-act="fGrosor" data-v="${g}">${M.fmtN(g)}×</button>`).join('')}` : ''}
+        </div>`;
+      }
+      const vis = list.filter(p => (state.venderTipo === 'todos' || p.tipo === state.venderTipo) && (state.venderGrosor === 'todos' || String(p.grosor) === String(state.venderGrosor)));
+      if (!vis.length) body += `<div class="card muted">No hay productos de ${t} m.</div>`;
+      for (const tp of ['tabla', 'tapa', 'palo']) {
+        const g = vis.filter(p => p.tipo === tp).sort(M.ordenProductos);
+        if (!g.length) continue;
+        body += `<div class="section-title">${M.TIPOS[tp]}s · ${t} m</div><div class="grid">${g.map(p => tile(p)).join('')}</div>`;
+      }
+      body += `<button class="btn block mt" data-act="especial" data-largo="${t}">✏️ ¿No está? Medida especial de ${t} m</button>`;
+    }
+  }
+  const nItems = state.cart.length;
+  const total = state.cart.reduce((s, l) => s + l.total, 0);
+  return {
+    title: 'Vender',
+    html: banners() + (prods.length ? `<div class="seg">${tabsV.map(([k, n]) => `<button class="${state.venderTab === k ? 'on' : ''}" data-act="vTab" data-v="${k}">${n}</button>`).join('')}</div>` : '') + body,
+    after: nItems ? `<div class="cartbar"><button class="grow" style="color:#fff;text-align:left" data-act="verCarro"><div class="small" style="opacity:.8">🛒 ${nItems} ${nItems === 1 ? 'producto' : 'productos'} · ver</div><div class="t">${M.fmt$(total)}</div></button>${state.armandoPedido ? '<button class="btn primary" data-act="comoPedido">📋 Guardar pedido</button>' : '<button class="btn ok" data-act="cobrar">Cobrar ›</button>'}</div>` : '',
+    mount: () => {
+      const q = document.getElementById('qBuscar');
+      if (q) {
+        if (!q.dataset.bound) {
+          q.dataset.bound = 1;
+          q.addEventListener('input', () => {
+            state.buscar = q.value;
+            const pos = q.selectionStart;
+            render();
+            const q2 = document.getElementById('qBuscar'); q2.focus(); q2.setSelectionRange(pos, pos);
+          });
+        }
+        if (!state.buscar) setTimeout(() => q.focus(), 50);
+      }
+    },
+  };
+};
+ACT.vTab = d => { state.venderTab = d.v; render(); };
+ACT.fTipo = d => { state.venderTipo = d.v; render(); };
+ACT.fGrosor = d => { state.venderGrosor = d.v; render(); };
+
+// Hoja: cantidad y precio
+ACT.pick = d => {
+  const p = DB.get('productos', d.id);
+  if (!p) return;
+  let cant = 1;
+  const libre = !p.precio;
+  const unidad = p.kind === 'madera' ? 'piezas' : (M.UNIDADES[p.unidad] || M.UNIDADES.unidad)[1];
+  const body = `
+    <div class="center muted" style="margin-top:-6px">${p.kind === 'madera' ? `Largo <b>${p.largo} m</b> · ${M.fmtN(M.pulgadasPieza(p))} ${M.pulgadasPieza(p) === 1 ? 'pulgada' : 'pulgadas'} c/u` : ''}</div>
+    <label class="center" style="font-size:1.1rem">¿Cuántas ${unidad}?</label>
+    <div class="qty"><button data-act="qMinus">−</button><input id="qCant" type="text" inputmode="decimal" value="1"><button data-act="qPlus">+</button></div>
+    <div class="quick">${[5, 10, 20, 50, 100].map(n => `<button data-act="qSet" data-n="${n}">${n}</button>`).join('')}</div>
+    <label>${libre ? 'Precio <small>(escribe a cuánto se vende)</small>' : 'Precio de cada una <small>(cámbialo si se lo dejaste a otro valor)</small>'}</label>
+    ${moneyInput('qPrecio', p.precio || '')}
+    ${p.despacho ? `<label class="row" style="font-weight:600"><input type="checkbox" id="qDesp" style="width:28px;height:28px"> Con despacho</label><div id="qDespBox" class="hidden">${moneyInput('qDespMonto', p.costoDespacho || '', 'Costo del despacho')}</div>` : ''}
+    <div class="total-line"><span>Total</span><b id="qTotal">${M.fmt$(p.precio || 0)}</b></div>
+    <div class="btns">
+      <button class="btn" data-act="qAdd" style="flex:1">＋ Agregar otra cosa</button>
+      <button class="btn ${state.armandoPedido ? 'primary' : 'ok'}" data-act="qCobrar" style="flex:1.3">${state.armandoPedido ? '📋 Guardar pedido' : 'Cobrar ›'}</button>
+    </div>
+    <button class="btn ghost block sm mt" data-act="toggleAcabando" data-id="${p.id}">${p.acabando ? '✔ Marcado como "se está acabando" · quitar' : '⚠️ Avisar que se está acabando'}</button>`;
+  openSheet(esc(M.nombreProducto(p)), body, {
+    icon: productSVG(p, 64),
+    focus: libre ? 'qPrecio' : null,
+    mount: el => {
+      const upd = () => {
+        cant = num('qCant'); if (isNaN(cant)) cant = 0;
+        const pr = num('qPrecio') || 0;
+        const desp = el.querySelector('#qDesp')?.checked ? (num('qDespMonto') || 0) : 0;
+        el.querySelector('#qTotal').textContent = M.fmt$(cant * pr + desp);
+      };
+      el.addEventListener('input', upd);
+      el.addEventListener('change', e => {
+        if (e.target.id === 'qDesp') { el.querySelector('#qDespBox').classList.toggle('hidden', !e.target.checked); upd(); }
+      });
+    },
+  });
+  state._pick = p.id;
+};
+function setQty(fn) {
+  const i = document.getElementById('qCant');
+  let v = num('qCant'); if (isNaN(v)) v = 0;
+  v = Math.max(0, fn(v));
+  i.value = String(v).replace('.', ',');
+  i.dispatchEvent(new Event('input', { bubbles: true }));
+}
+ACT.qMinus = () => setQty(v => v - 1);
+ACT.qPlus = () => setQty(v => v + 1);
+ACT.qSet = d => setQty(() => Number(d.n));
+function addFromSheet() {
+  const p = DB.get('productos', state._pick);
+  const cant = num('qCant');
+  const precio = num('qPrecio');
+  if (!(cant > 0)) { toast('Pon la cantidad'); return false; }
+  if (!(precio >= 0) || isNaN(precio)) { toast('Escribe el precio'); document.getElementById('qPrecio').focus(); return false; }
+  const desp = document.getElementById('qDesp')?.checked ? (num('qDespMonto') || 0) : 0;
+  const same = state.cart.find(l => l.productoId === p.id && l.precio === precio && !l.despacho && !desp);
+  if (same) { same.cantidad += cant; same.total = Math.round(same.cantidad * same.precio); same.pulgadas = M.pulgadasPieza(p) * same.cantidad; }
+  else state.cart.push(M.lineaDesdeProducto(p, cant, precio, desp));
+  return true;
+}
+ACT.qAdd = () => { if (addFromSheet()) { closeSheet(); render(); toast('Agregado. Elige otro producto.'); } };
+ACT.qCobrar = () => { if (addFromSheet()) { render(); if (state.armandoPedido) pedidoDesdeCarro(); else cobrar(); } };
+ACT.salirPedido = () => { state.armandoPedido = false; state.cart = []; render(); };
+ACT.toggleAcabando = d => {
+  const p = DB.get('productos', d.id);
+  DB.put('productos', { ...p, acabando: !p.acabando, acabandoTs: Date.now(), acabandoPor: state.user });
+  closeSheet(); render();
+  toast(!p.acabando ? 'Aviso guardado: se está acabando' : 'Aviso quitado');
+};
+
+// Carro
+ACT.verCarro = () => {
+  const total = state.cart.reduce((s, l) => s + l.total, 0);
+  openSheet('Lo que lleva', `<ul class="list">${state.cart.map((l, i) => `<li><div class="grow"><b>${esc(M.nombreLinea(l))}</b>${l.kind === 'madera' ? ` <span class="pill">${l.largo} m</span>` : ''}<div class="muted small">${M.fmt$(l.precio)} c/u${l.despacho ? ' + despacho ' + M.fmt$(l.despacho) : ''}</div></div><b>${M.fmt$(l.total)}</b><button class="btn sm danger" data-act="quitarLinea" data-i="${i}" aria-label="Quitar">✕</button></li>`).join('')}</ul>
+    <div class="total-line"><span>Total</span><b>${M.fmt$(total)}</b></div>
+    <div class="btns"><button class="btn danger" data-act="vaciarCarro">Borrar todo</button><button class="btn ok" data-act="cobrar" style="flex:1.5">Cobrar ›</button></div>`);
+};
+ACT.quitarLinea = d => { state.cart.splice(Number(d.i), 1); render(); if (state.cart.length) ACT.verCarro(); else closeSheet(); };
+ACT.vaciarCarro = () => { state.cart = []; closeSheet(); render(); };
+
+// Cobro
+function cobrar() {
+  if (!state.cart.length) return;
+  const total = state.cart.reduce((s, l) => s + l.total, 0);
+  const pe = state.pedidoEntrega ? DB.get('pedidos', state.pedidoEntrega) : null;
+  const sena = pe ? senaDe(pe) : 0;
+  const resto = Math.max(0, total - sena);
+  openSheet(pe && !resto ? 'Entregar pedido' : '¿Cómo pagó?', `
+    <div class="card" style="padding:12px 14px">${state.cart.map(l => `<div class="row small"><span class="grow">${esc(M.nombreLinea(l))}${l.kind === 'madera' ? ` · ${l.largo} m` : ''}</span><b>${M.fmt$(l.total)}</b></div>`).join('')}
+    ${sena ? `<div class="row small ok"><span class="grow">Seña ya pagada</span><b>−${M.fmt$(sena)}</b></div>` : ''}</div>
+    <div class="total-line"><span>${sena ? 'Falta pagar' : 'Total a pagar'}</span><b>${M.fmt$(resto)}</b></div>
+    ${pe && !resto ? '<button class="btn ok block" data-act="pagar" data-m="efectivo" style="min-height:80px;font-size:1.3rem">✅ Ya está pagado · Entregar</button>'
+    : `<div class="paygrid">${Object.entries(M.PAGOS).map(([k, x]) => `<button class="paybtn" style="background:${x.color}" data-act="pagar" data-m="${k}"><span class="e">${x.icon}</span>${x.nombre}</button>`).join('')}</div>`}
+    ${pe ? '' : '<button class="btn block mt" data-act="comoPedido" style="min-height:60px">📋 Es un pedido (se entrega otro día)</button>'}`);
+}
+ACT.comoPedido = () => pedidoDesdeCarro();
+ACT.cancelEntrega = () => { state.pedidoEntrega = null; state.cart = []; render(); };
+ACT.cobrar = cobrar;
+ACT.pagar = d => {
+  const pe = state.pedidoEntrega ? DB.get('pedidos', state.pedidoEntrega) : null;
+  if (d.m === 'fiado') {
+    if (pe) return confirmSheet('Confirmar fiado', `¿Fiar el resto a <b>${esc(DB.get('clientes', pe.clienteId)?.nombre || '')}</b>?`, 'Sí, fiar', () => guardarVenta('fiado', pe.clienteId));
+    return elegirCliente(id => guardarVenta('fiado', id));
+  }
+  guardarVenta(d.m);
+};
+function guardarVenta(pago, clienteId = null) {
+  const bruto = state.cart.reduce((s, l) => s + l.total, 0);
+  const pe = state.pedidoEntrega ? DB.get('pedidos', state.pedidoEntrega) : null;
+  const sena = pe ? Math.min(bruto, senaDe(pe)) : 0;
+  const total = bruto - sena;
+  if (pe && !clienteId) clienteId = pe.clienteId;
+  const v = DB.put('ventas', { ts: Date.now(), dia: M.hoy(), userId: state.user, items: state.cart, total, bruto, sena, pago, clienteId: pago === 'fiado' || pe ? clienteId : null, pedidoId: pe ? pe.id : null });
+  if (pe) DB.put('pedidos', { ...pe, estado: 'entregado', entregadoTs: Date.now(), entregadoPor: state.user, ventaId: v.id });
+  state.pedidoEntrega = null;
+  state.cart = [];
+  closeSheet();
+  render();
+  const c = clienteId ? DB.get('clientes', clienteId) : null;
+  if (pe) return done('Pedido entregado', `${M.fmt$(total)} cobrado · ${c ? c.nombre : ''}`);
+  done('Venta guardada', `${M.fmt$(total)} · ${M.PAGOS[pago].nombre}${c ? ' · ' + c.nombre : ''}`);
+}
+
+// Elegir cliente (para fiado)
+export function elegirCliente(onPick, titulo = '¿A quién se le fía?', confirmar = true) {
+  state._onPick = onPick;
+  state._pickConfirm = confirmar;
+  const lista = () => {
+    const q = (val('cBuscar') || '').toLowerCase();
+    const cs = DB.all('clientes').filter(c => !q || c.nombre.toLowerCase().includes(q) || (c.telefono || '').includes(q)).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    return cs.length ? cs.slice(0, 50).map(c => { const dd = M.deudaCliente(c.id); return `<li class="tap" data-act="pickCliente" data-id="${c.id}"><div class="grow"><b>${esc(c.nombre)}</b><div class="muted small">${esc(c.telefono)}</div></div>${dd.deuda > 0 ? `<span class="pill warn">Debe ${M.fmt$(dd.deuda)}</span>` : ''}</li>`; }).join('') : '<li class="muted">No hay clientes con ese nombre.</li>';
+  };
+  openSheet(titulo, `
+    <button class="btn primary block mb" data-act="nuevoClienteFiado">＋ Cliente nuevo</button>
+    <input id="cBuscar" placeholder="Buscar por nombre o teléfono" autocomplete="off">
+    <ul class="list mt" id="cLista">${lista()}</ul>`, {
+    mount: el => el.querySelector('#cBuscar').addEventListener('input', () => { el.querySelector('#cLista').innerHTML = lista(); }),
+  });
+}
+ACT.pickCliente = d => {
+  const c = DB.get('clientes', d.id);
+  const fn = state._onPick;
+  const total = state.cart.reduce((s, l) => s + l.total, 0);
+  if (state.cart.length && state._pickConfirm) {
+    confirmSheet('Confirmar fiado', `¿Fiar <b>${M.fmt$(total)}</b> a <b>${esc(c.nombre)}</b>?`, 'Sí, fiar', () => fn(c.id));
+  } else fn(c.id);
+};
+ACT.nuevoClienteFiado = () => clienteForm(null, c => state._onPick(c.id));
+
+export function clienteForm(c, onSave) {
+  openSheet(c ? 'Editar cliente' : 'Cliente nuevo', `
+    <label>Nombre <small>(obligatorio)</small></label><input id="clNom" value="${esc(c?.nombre)}" autocomplete="off">
+    <label>Teléfono <small>(obligatorio)</small></label><input id="clTel" type="tel" inputmode="tel" value="${esc(c?.telefono)}" placeholder="9 1234 5678">
+    <label>Dirección <small>(opcional)</small></label><input id="clDir" value="${esc(c?.direccion)}">
+    <label>Notas <small>(opcional)</small></label><input id="clNot" value="${esc(c?.notas)}">
+    <button class="btn primary block mt" id="clOk">Guardar</button>`, {
+    focus: 'clNom',
+    mount: el => el.querySelector('#clOk').addEventListener('click', () => {
+      const nombre = val('clNom'), telefono = val('clTel');
+      if (!nombre) return toast('Falta el nombre');
+      if (telefono.replace(/\D/g, '').length < 8) return toast('Falta el teléfono');
+      const rec = DB.put('clientes', { ...(c || { creado: Date.now(), creadoPor: state.user }), nombre, telefono, direccion: val('clDir'), notas: val('clNot') });
+      closeSheet();
+      onSave && onSave(rec);
+    }),
+  });
+}
+
+// ---------- Inicio ----------
+render();
+DB.startSync();
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+// Revisa cada minuto para el aviso de cierre
+setInterval(() => {
+  if (!sheetOpen() && state.screen === 'vender' && me()) render();
+  avisoCierre();
+}, 60000);
+function avisoCierre() {
+  const cfg = DB.get('config', 'config') || {};
+  if (!cfg.horaCierre || !me() || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  const dia = M.hoy();
+  const caja = DB.get('cajas', dia);
+  if (caja && caja.cerrada) return;
+  const [hh, mm] = cfg.horaCierre.split(':').map(Number);
+  const n = new Date();
+  const key = 'pos_aviso_' + dia;
+  if (n.getHours() * 60 + n.getMinutes() >= hh * 60 + mm && !localStorage.getItem(key)) {
+    localStorage.setItem(key, '1');
+    try { new Notification('Aserradero', { body: 'Todavía no se cierra el día. Toca para cerrar y enviar el informe.', icon: 'img/icon-192.png' }); } catch {}
+  }
+}
