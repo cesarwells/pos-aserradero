@@ -244,6 +244,8 @@ ACT.editarUsuario = d => {
     mount: el => el.querySelector('#euOk').addEventListener('click', () => {
       const nombre = val('euN'), pin = val('euP');
       if (!nombre) return toast('Escribe el nombre');
+      const nn = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+      if (DB.all('usuarios').some(o => o.id !== u.id && o.activo !== false && nn(o.nombre) === nn(nombre))) return toast('Ya hay un usuario con ese nombre');
       if (pin && !/^\d{4}$/.test(pin)) return toast('La clave debe tener 4 números (o déjala vacía para que la elija la persona)');
       const rol = el.querySelector('#euR .on').dataset.v;
       if (u.id === state.user && rol !== 'admin') return toast('No puedes quitarte el rol de administrador a ti mismo');

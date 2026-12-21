@@ -39,7 +39,34 @@ DB.seed('config', { id: 'config', negocio: 'Aserradero', destinatarios: [], hora
 function ajustarCharlata() {
   for (const p of DB.all('productos')) if (p.kind === 'otro' && /charlata/i.test(p.nombre) && !p.precios) DB.put('productos', { ...p, precio: p.precio || 1000, precios: [1000, 800] });
 }
-const ajustes = () => { ajustarCharlata(); completarCatalogo(); };
+// Perfiles repetidos con el mismo nombre (ej. el "César" del primer día + el precargado):
+// se deja uno solo y todo lo que hizo el otro pasa a ese perfil.
+const normNombre = n => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+function unirPerfiles() {
+  const us = DB.all('usuarios').filter(u => u.activo !== false);
+  const grupos = {};
+  for (const u of us) (grupos[normNombre(u.nombre)] = grupos[normNombre(u.nombre)] || []).push(u);
+  const nVentas = id => DB.all('ventas').filter(v => v.userId === id).length;
+  for (const g of Object.values(grupos)) {
+    if (g.length < 2) continue;
+    g.sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || nVentas(b.id) - nVentas(a.id) || (a.id.startsWith('u-') ? -1 : 1));
+    const [keep, ...otros] = g;
+    const rolFinal = g.some(u => u.rol === 'admin') ? 'admin' : keep.rol;
+    DB.put('usuarios', { ...keep, rol: rolFinal });
+    const ids = new Set(otros.map(u => u.id));
+    for (const col of DB.COLS) {
+      if (col === 'usuarios') continue;
+      for (const r of DB.all(col, true)) {
+        const cambios = {};
+        for (const [k, v] of Object.entries(r)) if (typeof v === 'string' && ids.has(v) && (k.endsWith('Por') || k === 'userId')) cambios[k] = keep.id;
+        if (Object.keys(cambios).length) DB.put(col, { ...r, ...cambios });
+      }
+    }
+    for (const u of otros) DB.remove('usuarios', u.id);
+    if (ids.has(localStorage.getItem(LS_USER))) { localStorage.setItem(LS_USER, keep.id); if (state.user) state.user = keep.id; }
+  }
+}
+const ajustes = () => { ajustarCharlata(); completarCatalogo(); unirPerfiles(); };
 ajustes(); setTimeout(ajustes, 8000);
 
 state.user = localStorage.getItem(LS_USER);
