@@ -111,10 +111,62 @@ SCREENS.prestamos = () => {
     <div class="kpis"><div class="kpi"><div class="l">Nos deben los trabajadores</div><div class="v warn">${M.fmt$(total)}</div></div><div class="kpi"><div class="l">Prestado en el mes</div><div class="v">${M.fmt$(totMes)}</div><div class="small muted">devolvieron ${M.fmt$(devMes)}</div></div></div>
     <div class="btns mb"><button class="btn primary" data-act="prestar" style="flex:1;min-height:60px">💸 Prestar plata</button><button class="btn ok" data-act="devolverPrestamo" style="flex:1;min-height:60px">💵 Anotar devolución</button></div>
     <label>Mes</label><div class="chips mb">${meses.map(m => `<button class="${m === mes ? 'on' : ''}" data-act="prMes" data-v="${m}">${nombreMes(m)}</button>`).join('')}</div>
-    <div class="card"><h2>Trabajadores</h2><ul class="list">${ts.length ? ts.map(x => `<li class="tap" data-act="go" data-to="trabajador" data-id="${x.t.id}"><div class="grow"><b>${esc(x.t.nombre)}</b><div class="muted small">${nombreMes(mes)}: se le prestó ${M.fmt$(x.pm)} · devolvió ${M.fmt$(x.dm)}</div></div>${x.d.debe > 0 ? `<b class="warn">${M.fmt$(x.d.debe)}</b>` : '<span class="pill ok">Al día</span>'}<span class="muted">›</span></li>`).join('') : '<li class="muted">Todavía no hay préstamos. Toca "Prestar plata" para anotar el primero.</li>'}</ul></div>`;
+    <div class="card"><h2>Reporte de ${nombreMes(mes)}</h2>
+      ${ts.length ? `<div style="overflow-x:auto"><table class="t" style="font-size:.82rem"><thead><tr><th>Nombre</th><th class="n">Venía</th><th class="n">Pidió</th><th class="n">Devolvió</th><th class="n">Debe</th></tr></thead><tbody>
+        ${resumenMes(mes).map(r => `<tr class="tap" data-act="go" data-to="trabajador" data-id="${r.t.id}"><td><b>${esc(r.t.nombre)}</b></td><td class="n">${M.fmt$(r.antes)}</td><td class="n bad">${M.fmt$(r.pidio)}</td><td class="n ok">${M.fmt$(r.devolvio)}</td><td class="n"><b class="${r.cierre > 0 ? 'warn' : 'ok'}">${M.fmt$(r.cierre)}</b></td></tr>`).join('')}
+        ${(() => { const R = resumenMes(mes); const t = k => R.reduce((a, r) => a + r[k], 0); return `<tr><td><b>Total</b></td><td class="n">${M.fmt$(t('antes'))}</td><td class="n bad"><b>${M.fmt$(t('pidio'))}</b></td><td class="n ok"><b>${M.fmt$(t('devolvio'))}</b></td><td class="n"><b>${M.fmt$(t('cierre'))}</b></td></tr>`; })()}
+      </tbody></table></div>
+      <p class="muted small" style="margin:8px 0 0">"Venía" es lo que debía al empezar el mes. "Debe" es lo que debe al final del mes (o hoy).</p>` : '<p class="muted">Todavía no hay préstamos. Toca "Prestar plata" para anotar el primero.</p>'}
+    </div>
+    ${resumenMes(mes).filter(r => r.movs.length).map(r => `<div class="card"><h2>${esc(r.t.nombre)} · ${nombreMes(mes)}</h2><ul class="list">${r.movs.map(m => `<li><div class="grow"><b>${fechaCorta(m.dia)}</b> · ${m.tipo === 'p' ? 'Pidió plata' : 'Devolvió' + (m.x.medio === 'sueldo' ? ' (del sueldo)' : '')}${m.nota ? `<div class="muted small">${esc(m.nota)}</div>` : ''}</div><b class="${m.tipo === 'p' ? 'bad' : 'ok'}">${m.tipo === 'p' ? '' : '−'}${M.fmt$(m.x.monto)}</b></li>`).join('')}</ul><div class="row" style="margin-top:6px"><span class="grow muted">Debe al cierre</span><b>${M.fmt$(r.cierre)}</b></div></div>`).join('')}
+    ${ts.length ? `<button class="btn block" data-act="pdfPrestamos" data-v="${mes}" style="min-height:58px">📤 Reporte de ${nombreMes(mes)} en PDF</button>` : ''}`;
   return { title: 'Préstamos a trabajadores', html };
 };
 ACT.prMes = d => { state.prMes = d.v; render(); };
+
+// Resumen mensual por trabajador: lo que venía, lo que pidió y devolvió en el mes, y lo que debe al cierre
+export function resumenMes(mes) {
+  return DB.all('trabajadores').sort((a, b) => a.nombre.localeCompare(b.nombre)).map(t => {
+    const ps = prestamosDe(t.id), ds = devolucionesDe(t.id);
+    const antes = ps.filter(s => mesDe(s.dia) < mes).reduce((a, s) => a + s.monto, 0) - ds.filter(x => mesDe(x.dia) < mes).reduce((a, x) => a + x.monto, 0);
+    const pm = ps.filter(s => mesDe(s.dia) === mes), dm = ds.filter(x => mesDe(x.dia) === mes);
+    const pidio = pm.reduce((a, s) => a + s.monto, 0), devolvio = dm.reduce((a, x) => a + x.monto, 0);
+    const movs = [...pm.map(x => ({ tipo: 'p', dia: x.dia, ts: x.ts, x, nota: x.detalle && x.detalle.includes(' · ') ? x.detalle.split(' · ').slice(1).join(' · ') : '' })), ...dm.map(x => ({ tipo: 'd', dia: x.dia, ts: x.ts, x, nota: x.nota || '' }))].sort((a, b) => a.ts - b.ts);
+    return { t, antes, pidio, devolvio, cierre: antes + pidio - devolvio, movs };
+  }).filter(r => r.antes || r.movs.length);
+}
+
+// Reporte mensual en PDF (para mandar por WhatsApp o guardar)
+ACT.pdfPrestamos = async d => {
+  const mes = d.v;
+  const { cargarLibs } = await import('./informePdf.js');
+  await cargarLibs();
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const cfg = DB.get('config', 'config') || {};
+  const W = doc.internal.pageSize.getWidth();
+  doc.setFillColor(35, 33, 30); doc.rect(0, 0, W, 24, 'F'); doc.setFillColor(226, 167, 46); doc.rect(0, 24, W, 1.5, 'F');
+  doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text(cfg.negocio || 'Aserradero', 14, 11);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.text('Préstamos a trabajadores · ' + nombreMes(mes), 14, 19);
+  const R = resumenMes(mes);
+  const tot = k => R.reduce((a, r) => a + r[k], 0);
+  const opts = { margin: { left: 14, right: 14 }, theme: 'grid', styles: { fontSize: 9.5, cellPadding: 2, textColor: [35, 33, 30], lineColor: [217, 213, 204], lineWidth: 0.2 }, headStyles: { fillColor: [241, 230, 216], textColor: [35, 33, 30], fontStyle: 'bold' } };
+  doc.setTextColor(110, 63, 29); doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.text('Resumen del mes', 14, 34);
+  doc.autoTable({ ...opts, startY: 37, head: [['Trabajador', 'Venía', 'Pidió', 'Devolvió', 'Debe al cierre']], body: [...R.map(r => [r.t.nombre, M.fmt$(r.antes), M.fmt$(r.pidio), M.fmt$(r.devolvio), M.fmt$(r.cierre)]), [{ content: 'Total', styles: { fontStyle: 'bold' } }, M.fmt$(tot('antes')), M.fmt$(tot('pidio')), M.fmt$(tot('devolvio')), { content: M.fmt$(tot('cierre')), styles: { fontStyle: 'bold' } }]], columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } } });
+  let y = doc.lastAutoTable.finalY + 10;
+  for (const r of R.filter(r => r.movs.length)) {
+    if (y > 250) { doc.addPage(); y = 18; }
+    doc.setTextColor(110, 63, 29); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text(r.t.nombre, 14, y);
+    doc.autoTable({ ...opts, startY: y + 3, head: [['Fecha', 'Qué', 'Nota', 'Monto']], body: [['', 'Venía del mes anterior', '', M.fmt$(r.antes)], ...r.movs.map(m => [m.dia.split('-').reverse().join('-'), m.tipo === 'p' ? 'Pidió plata' : 'Devolvió' + (m.x.medio === 'sueldo' ? ' (del sueldo)' : ' (efectivo)'), m.nota, (m.tipo === 'p' ? '' : '-') + M.fmt$(m.x.monto)]), [{ content: 'Debe al cierre', colSpan: 3, styles: { fontStyle: 'bold' } }, { content: M.fmt$(r.cierre), styles: { fontStyle: 'bold' } }]], columnStyles: { 0: { cellWidth: 24 }, 3: { halign: 'right', cellWidth: 30 } } });
+    y = doc.lastAutoTable.finalY + 10;
+  }
+  const n = doc.internal.getNumberOfPages();
+  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(8); doc.setTextColor(108, 103, 95); doc.text(`Préstamos ${nombreMes(mes)} · Página ${i} de ${n}`, W / 2, 290, { align: 'center' }); }
+  const blob = doc.output('blob'), nombre = `Prestamos ${mes}.pdf`;
+  const file = new File([blob], nombre, { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: nombre }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+};
 
 SCREENS.trabajador = ({ id }) => {
   const t = DB.get('trabajadores', id);

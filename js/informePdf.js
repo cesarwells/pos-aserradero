@@ -4,7 +4,7 @@ import * as DB from './db.js';
 import * as M from './model.js';
 
 let cargando = null;
-function cargarLibs() {
+export function cargarLibs() {
   if (window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API.autoTable) return Promise.resolve();
   if (cargando) return cargando;
   const s = src => new Promise((ok, mal) => { const e = document.createElement('script'); e.src = src; e.onload = ok; e.onerror = mal; document.head.appendChild(e); });
