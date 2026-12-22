@@ -11,14 +11,30 @@ export const PAGOS = {
   tarjeta: { nombre: 'Tarjeta', color: '#574a70', icon: '💳' },
   fiado: { nombre: 'Fiado', color: '#a84d16', icon: '📒' },
 };
+// Tipos de egreso (plata que sale). gasto:false = no es gasto del negocio (se muestra aparte).
+// El administrador puede agregar más en Egresos (config.motivosExtra).
 export const MOTIVOS_SALIDA = {
-  retiro: { nombre: 'Retiro del dueño', gasto: false },
-  compra: { nombre: 'Plata para compras', gasto: true },
-  anticipo: { nombre: 'Préstamo o anticipo a trabajador', gasto: true },
+  bencina: { nombre: 'Combustible', gasto: true },
+  panas: { nombre: 'Panas y reparaciones', gasto: true },
   repuestos: { nombre: 'Repuestos', gasto: true },
-  bencina: { nombre: 'Bencina', gasto: true },
+  herramientas: { nombre: 'Herramientas', gasto: true },
+  sierras: { nombre: 'Sierras, cadenas y afilado', gasto: true },
+  aceite: { nombre: 'Aceite y lubricantes', gasto: true },
+  implementos: { nombre: 'Implementos y seguridad', gasto: true },
+  sueldos: { nombre: 'Sueldos y jornales', gasto: true },
+  fletes: { nombre: 'Fletes y transporte', gasto: true },
+  colacion: { nombre: 'Colación', gasto: true },
+  servicios: { nombre: 'Luz, agua y teléfono', gasto: true },
+  compra: { nombre: 'Compras para el aserradero', gasto: true },
+  devolucion: { nombre: 'Devolución de plata a un cliente', gasto: true },
   otro: { nombre: 'Otro', gasto: true },
+  retiro: { nombre: 'Retiro del dueño', gasto: false },
+  anticipo: { nombre: 'Préstamo a trabajador', gasto: false },
 };
+export function cargarMotivos() {
+  const c = DB.get('config', 'config') || {};
+  for (const x of c.motivosExtra || []) if (!MOTIVOS_SALIDA[x.k] || MOTIVOS_SALIDA[x.k].extra) MOTIVOS_SALIDA[x.k] = { nombre: x.nombre, gasto: x.gasto !== false, extra: true };
+}
 export const UNIDADES = { unidad: ['unidad', 'unidades'], palada: ['palada', 'paladas'], saco: ['saco', 'sacos'], lote: ['lote', 'lotes'], pulgada: ['pulgada', 'pulgadas'], paquete: ['paquete', 'paquetes'] };
 export const ROLES = { admin: 'Administrador', encargado: 'Encargado', vendedor: 'Vendedor' };
 
@@ -139,6 +155,7 @@ export function textoCierre(x, usuarios = {}) {
   return t;
 }
 export function datosDia(dia) {
+  cargarMotivos();
   const ventas = DB.all('ventas').filter(v => v.dia === dia && !v.anulada).sort((a, b) => a.ts - b.ts);
   const abonos = DB.all('abonos').filter(a => a.dia === dia && a.estado !== 'rechazado');
   const salidas = DB.all('salidas').filter(s => s.dia === dia).sort((a, b) => a.ts - b.ts);

@@ -8,6 +8,7 @@ import './screens.js';
 import './admin.js';
 import './cubicacion.js';
 import './prestamos.js';
+import './finanzas.js';
 import { pedidoDesdeCarro, senaDe } from './pedidos.js';
 import { AVISOS, correoCierre } from './notify.js';
 import { completarCatalogo } from './catalogo.js';

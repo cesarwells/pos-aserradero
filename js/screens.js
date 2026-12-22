@@ -5,6 +5,7 @@ import { state, SCREENS, ACT, esc, val, num, me, can, toast, done, openSheet, cl
 import { clienteForm, elegirCliente, descuentoSheet } from './app.js';
 import { AVISOS, correoCierre } from './notify.js';
 import { prestarSheet } from './prestamos.js';
+import { egresoSheet } from './finanzas.js';
 
 const usuarioNombre = id => DB.get('usuarios', id)?.nombre || (DB.all('usuarios', true).find(u => u.id === id)?.nombre) || '¿?';
 const telWa = t => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 9 && d[0] === '9') d = '56' + d; if (d.length === 8) d = '569' + d; return d; };
@@ -176,21 +177,7 @@ ACT.editarSencillo = () => {
   });
 };
 
-ACT.salida = () => {
-  openSheet('Sacar plata de la caja', `
-    <p style="margin-top:0" class="muted">¿Para qué se sacó la plata?</p>
-    <div class="chips" id="saMot">${Object.entries(M.MOTIVOS_SALIDA).map(([k, x], i) => `<button class="${i === 0 ? 'on' : ''}" data-act="${k === 'anticipo' ? 'saPrestamo' : 'chip'}" data-v="${k}" style="padding:12px 14px">${x.nombre}</button>`).join('')}</div>
-    <label>¿Cuánto?</label>${moneyInput('saMonto', '')}
-    <label>Detalle o a quién <small>(opcional)</small></label><input id="saDet" placeholder="Ej: Juan, bencina camioneta…">
-    <button class="btn primary block mt" id="saOk">Guardar salida</button>`, {
-    mount: el => el.querySelector('#saOk').addEventListener('click', () => {
-      const monto = num('saMonto');
-      if (!(monto > 0)) return toast('Escribe el monto');
-      AVISOS.salida(DB.put('salidas', { ts: Date.now(), dia: M.hoy(), motivo: el.querySelector('#saMot .on').dataset.v, monto, detalle: val('saDet'), userId: state.user }));
-      closeSheet(); render(); done('Salida anotada', M.fmt$(monto));
-    }),
-  });
-};
+ACT.salida = () => egresoSheet();
 ACT.saPrestamo = () => { closeSheet(); prestarSheet(); };
 ACT.borrarSalida = d => confirmSheet('¿Borrar esta salida?', 'Se quitará del cuadre de caja.', 'Borrar', () => { DB.remove('salidas', d.id); render(); }, true);
 
@@ -232,7 +219,7 @@ SCREENS.caja = () => {
         ${d.senaOtros ? `<tr><td>Abonos de pedidos (transf./tarjeta)</td><td class="n">${M.fmt$(d.senaOtros)}</td></tr>` : ''}
       </tbody></table>
     </div>
-    <button class="btn block mb" data-act="salida" style="min-height:64px">💸 Anotar salida de plata</button>
+    <button class="btn block mb" data-act="salida" style="min-height:64px">💸 Anotar egreso de plata</button>${can('gastos') ? '<button class="btn ghost block sm mb" data-act="go" data-to="egresos">Ver todos los egresos</button>' : ''}
     <div class="card"><h2>Salidas de hoy</h2><ul class="list">${d.salidas.length ? d.salidas.map(s => `<li><div class="grow"><b>${M.MOTIVOS_SALIDA[s.motivo]?.nombre || s.motivo}</b>${s.detalle ? ' · ' + esc(s.detalle) : ''}<div class="muted small">${M.hora(s.ts)} · ${esc(usuarioNombre(s.userId))}</div></div><b class="bad">−${M.fmt$(s.monto)}</b>${(can('admin') || s.userId === state.user) && !d.caja.cerrada && !(d.cierres.length && s.ts <= d.cierres[d.cierres.length - 1].ts) ? `<button class="btn sm danger" data-act="borrarSalida" data-id="${s.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">No han sacado plata hoy.</li>'}</ul></div>
     <button class="btn block mb" data-act="go" data-to="ventas">🧾 Ver ventas de hoy</button>
     ${d.caja.cerrada
@@ -542,8 +529,10 @@ SCREENS.mas = () => {
     ['ventas', '🧾', 'Ventas de hoy', 'Cambiar, devolver o borrar', true],
     ['caja', '🔒', 'Cerrar el día', 'Contar caja e informe', true],
     ['reportes', '📊', 'Reportes', 'Semana, mes, pulgadas', can('reportes')],
-    ['gastos', '🧮', 'Gastos', 'Luz, sueldos, otros', can('gastos')],
-    ['compras', '🌲', 'Compras de madera', 'Trozos y proveedores', can('gastos')],
+    ['mes', '📅', 'Reporte del mes', 'Meta, resultado y gastos', can('reportes')],
+    ['egresos', '💸', 'Egresos', 'Toda la plata que sale', can('gastos')],
+    ['movimientos', '🧮', 'Entradas y salidas', 'Todo lo que entra y sale', can('gastos')],
+    ['compras', '🌲', 'Camionadas de madera', 'm³ y costo por m³', can('gastos')],
     ['prestamos', '💸', 'Préstamos a trabajadores', 'Cuánto debe cada uno, por mes', can('prestamos')],
     ['cubicacion', '📏', 'Cubicación', 'Contar trozos y m³', can('cubicacion')],
     ['productos', '🪵', 'Productos y precios', 'Agregar y editar', can('productos')],

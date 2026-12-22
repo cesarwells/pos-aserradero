@@ -5,6 +5,7 @@ import * as M from './model.js';
 import { productSVG, ICONOS_OTROS, otroSVG } from './icons.js';
 import { cargarCatalogo, PRECIO_PULGADA } from './catalogo.js';
 import { AVISOS, scriptGoogle, avisar, probarCorreo } from './notify.js';
+import { opcionesCubicacion } from './finanzas.js';
 import { state, SCREENS, ACT, esc, val, num, me, can, PERMISOS, permisoBase, toast, done, openSheet, closeSheet, go, render, moneyInput, avatar, confirmSheet, COLORES, download, copy } from './ui.js';
 
 const sinPermiso = { title: 'Sin permiso', html: '<div class="card">No tienes permiso para ver esto.</div>' };
@@ -477,35 +478,65 @@ ACT.gasto = d => {
   });
 };
 
+// Resumen del mes: m³ comprados y costo promedio por m³
+function resumenM3() {
+  const mes = state.mes || M.hoy().slice(0, 7);
+  const cs = DB.all('compras').filter(x => (x.fecha || '').startsWith(mes) && x.m3);
+  const m3 = cs.reduce((a, x) => a + x.m3, 0), plata = cs.reduce((a, x) => a + x.monto, 0);
+  return m3 ? `<div class="card"><div class="row"><span class="grow">${m3fmt(m3)} m³ en el mes</span><b>${M.fmt$(Math.round(plata / m3))} por m³</b></div><p class="muted small" style="margin:6px 0 0">Costo promedio de las camionadas con m³ anotados.</p></div>` : '';
+}
 SCREENS.compras = () => {
   if (!can('gastos')) return sinPermiso;
   return {
-    title: 'Compras de madera',
-    html: listaMovs('compras', 'Compras', c => `<li class="tap" data-act="compra" data-id="${c.id}"><div class="grow"><b>${esc(c.proveedor || 'Proveedor')}</b>${c.detalle ? ' · ' + esc(c.detalle) : ''}<div class="small muted">${fechaCorta(c.fecha)}${c.cantidad ? ' · ' + esc(c.cantidad) : ''}${c.pagado === false ? ' · <span class="warn">por pagar</span>' : ''}</div></div><b>${M.fmt$(c.monto)}</b></li>`, 'compra'),
+    title: 'Camionadas de madera',
+    html: resumenM3() + listaMovs('compras', 'Camionadas', c => `<li class="tap" data-act="compra" data-id="${c.id}"><div class="grow"><b>${esc(c.proveedor || 'Proveedor')}</b>${c.detalle ? ' · ' + esc(c.detalle) : ''}<div class="small muted">${fechaCorta(c.fecha)}${c.m3 ? ' · ' + m3fmt(c.m3) + ' m³ · ' + M.fmt$(Math.round(c.monto / c.m3)) + '/m³' : c.cantidad ? ' · ' + esc(c.cantidad) : ''}${c.pagado === false ? ' · <span class="warn">por pagar</span>' : ''}</div></div><b>${M.fmt$(c.monto)}</b></li>`, 'compra'),
     mount: mountMes,
   };
 };
+// Camionada de madera: proveedor, m³ (a mano o desde una cubicación), costo y de dónde salió la plata.
+// Si se paga desde la caja se crea una salida ligada (compraId) para que la caja cuadre;
+// en los totales se cuenta una sola vez, como camionada.
+const m3fmt = v => (Math.round((v || 0) * 1000) / 1000).toLocaleString('es-CL', { maximumFractionDigits: 3 });
 ACT.compra = d => {
-  const c = d && d.id ? DB.get('compras', d.id) : { fecha: M.hoy(), proveedor: '', detalle: '', cantidad: '', monto: '', pagado: true };
+  const c = d && d.id ? DB.get('compras', d.id) : { fecha: M.hoy(), proveedor: '', detalle: '', cantidad: '', monto: '', pagado: true, origen: 'transferencia' };
   const provs = [...new Set(DB.all('compras').map(x => x.proveedor).filter(Boolean))];
-  openSheet(c.id ? 'Editar compra' : 'Anotar compra de madera', `
-    <label>Proveedor</label><input id="coP" value="${esc(c.proveedor)}" list="provList" autocomplete="off"><datalist id="provList">${provs.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
-    <label>Qué se compró <small>(ej: trozos de pino)</small></label><input id="coD" value="${esc(c.detalle)}">
-    <label>Cantidad <small>(ej: 2 camiones, 30 m³, 500 pulgadas)</small></label><input id="coQ" value="${esc(c.cantidad)}">
-    <label>Monto total</label>${moneyInput('coM', c.monto)}
-    <label>Fecha</label><input id="coF" type="date" value="${c.fecha}">
-    <label class="row" style="font-weight:600"><input type="checkbox" id="coPend" ${c.pagado === false ? 'checked' : ''} style="width:26px;height:26px"> Todavía no se paga</label>
+  const orig = c.pagado === false ? 'pendiente' : (c.origen || 'transferencia');
+  const cubs = opcionesCubicacion(c.cubicacionId);
+  openSheet(c.id ? 'Editar camionada' : 'Anotar camionada de madera', `
+    <label style="margin-top:0">Proveedor</label><input id="coP" value="${esc(c.proveedor)}" list="provList" autocomplete="off"><datalist id="provList">${provs.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
+    <label>Qué llegó <small>(ej: trozos de pino 3,20)</small></label><input id="coD" value="${esc(c.detalle)}">
+    ${cubs ? `<label>Sacar los m³ de una cubicación <small>(opcional)</small></label><select id="coCub"><option value="">— No, los escribo —</option>${cubs}</select>` : ''}
+    <label>Metros cúbicos (m³)</label><input id="coM3" type="text" inputmode="decimal" value="${c.m3 ? String(c.m3).replace('.', ',') : ''}" placeholder="Ej: 28,5">
+    <label>Cuánto costó</label>${moneyInput('coM', c.monto)}
+    <div class="row muted" id="coPm3" style="margin-top:6px"></div>
+    <label>¿Cómo se pagó?</label><div class="chips" id="coO">${[['caja', 'De la caja'], ['transferencia', 'Transferencia'], ['tarjeta', 'Otro medio'], ['pendiente', 'Todavía no se paga']].map(([k, n]) => `<button class="${orig === k ? 'on' : ''}" data-act="chip" data-v="${k}">${n}</button>`).join('')}</div>
+    <label>Fecha</label><input id="coF" type="date" value="${c.fecha}" max="${M.hoy()}">
+    ${c.cantidad && !c.m3 ? `<p class="muted small">Anotado antes como: ${esc(c.cantidad)}</p>` : ''}
     <div class="btns mt">${c.id ? '<button class="btn danger" id="coDel">Borrar</button>' : ''}<button class="btn primary" id="coOk" style="flex:2">Guardar</button></div>`, {
     mount: el => {
+      const m3v = () => { const x = parseFloat(String(val('coM3')).replace(/\./g, '').replace(',', '.')); return isNaN(x) ? 0 : x; };
+      const upd = () => { const m = num('coM') || 0, v = m3v(); el.querySelector('#coPm3').innerHTML = m && v ? `<span class="grow">Costo por m³</span><b>${M.fmt$(Math.round(m / v))}</b>` : ''; };
+      el.addEventListener('input', () => setTimeout(upd, 0));
+      el.querySelector('#coCub')?.addEventListener('change', e => { const o = e.target.selectedOptions[0]; if (o && o.dataset.m3) { el.querySelector('#coM3').value = String(o.dataset.m3).replace('.', ','); upd(); } });
+      upd();
       el.querySelector('#coOk').addEventListener('click', () => {
         const monto = num('coM');
-        if (!(monto > 0)) return toast('Escribe el monto');
+        if (!(monto > 0)) return toast('Escribe cuánto costó');
+        const fecha = val('coF') || M.hoy();
+        if (fecha > M.hoy()) return toast('La fecha no puede ser después de hoy');
+        const o = el.querySelector('#coO .on')?.dataset.v || 'transferencia';
         const nuevoC = !c.id;
-        const cr = DB.put('compras', { ...c, ts: c.ts || Date.now(), userId: c.userId || state.user, proveedor: val('coP'), detalle: val('coD'), cantidad: val('coQ'), monto, fecha: val('coF') || M.hoy(), pagado: !el.querySelector('#coPend').checked });
+        if (c.salidaId) DB.remove('salidas', c.salidaId);
+        let cr = DB.put('compras', { ...c, ts: c.ts || Date.now(), userId: c.userId || state.user, proveedor: val('coP'), detalle: val('coD'), m3: m3v(), cubicacionId: el.querySelector('#coCub')?.value || null, monto, fecha, pagado: o !== 'pendiente', origen: o === 'pendiente' ? null : o, salidaId: null });
+        if (o === 'caja') {
+          const [y, m, dd] = fecha.split('-').map(Number);
+          const s = DB.put('salidas', { ts: fecha === M.hoy() ? Date.now() : new Date(y, m - 1, dd, 12).getTime(), dia: fecha, motivo: 'compra', monto, compraId: cr.id, detalle: 'Camionada' + (cr.proveedor ? ' · ' + cr.proveedor : ''), userId: state.user });
+          cr = DB.put('compras', { ...cr, salidaId: s.id });
+        }
         if (nuevoC) AVISOS.compra(cr);
-        closeSheet(); render(); toast('Compra guardada');
+        closeSheet(); render(); toast('Camionada guardada');
       });
-      el.querySelector('#coDel')?.addEventListener('click', () => confirmSheet('¿Borrar compra?', '', 'Borrar', () => { DB.remove('compras', c.id); render(); }, true));
+      el.querySelector('#coDel')?.addEventListener('click', () => confirmSheet('¿Borrar camionada?', '', 'Borrar', () => { if (c.salidaId) DB.remove('salidas', c.salidaId); DB.remove('compras', c.id); render(); }, true));
     },
   });
 };
@@ -533,8 +564,8 @@ SCREENS.reportes = () => {
   const total = ventas.reduce((s, v) => s + v.total, 0) + tSenas;
   const tGastos = gastos.reduce((s, x) => s + x.monto, 0);
   const tCompras = compras.reduce((s, x) => s + x.monto, 0);
-  const tSalGasto = salidas.filter(s => M.MOTIVOS_SALIDA[s.motivo]?.gasto).reduce((s, x) => s + x.monto, 0);
-  const tRetiros = salidas.filter(s => !M.MOTIVOS_SALIDA[s.motivo]?.gasto).reduce((s, x) => s + x.monto, 0);
+  const tSalGasto = salidas.filter(s => !s.compraId && M.MOTIVOS_SALIDA[s.motivo]?.gasto).reduce((s, x) => s + x.monto, 0);
+  const tRetiros = salidas.filter(s => !s.compraId && !M.MOTIVOS_SALIDA[s.motivo]?.gasto).reduce((s, x) => s + x.monto, 0);
   const porPago = {}; for (const v of ventas) for (const x of M.partes(v)) porPago[x.medio] = (porPago[x.medio] || 0) + x.monto;
   const g = M.agrupar(ventas);
   const porVend = {}; for (const v of ventas) { porVend[v.userId] = porVend[v.userId] || { n: 0, t: 0 }; if (!v.devolucionDe) porVend[v.userId].n++; porVend[v.userId].t += v.total; }
@@ -573,7 +604,7 @@ SCREENS.reportes = () => {
       ${Object.entries(gastos.reduce((m, x) => (m[x.categoria] = (m[x.categoria] || 0) + x.monto, m), {})).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${M.fmt$(v)}</td></tr>`).join('')}
       ${Object.entries(salidas.reduce((m, x) => (m[x.motivo] = (m[x.motivo] || 0) + x.monto, m), {})).map(([k, v]) => `<tr><td>Salida de caja: ${M.MOTIVOS_SALIDA[k]?.nombre || k}</td><td class="n">${M.fmt$(v)}</td></tr>`).join('')}
       ${!gastos.length && !salidas.length ? '<tr><td class="muted">Nada anotado.</td></tr>' : ''}
-    </tbody></table>${tRetiros ? `<p class="small muted">Los retiros del dueño (${M.fmt$(tRetiros)}) no se cuentan como gasto.</p>` : ''}</div>
+    </tbody></table>${tRetiros ? `<p class="small muted">Los retiros del dueño y préstamos a trabajadores (${M.fmt$(tRetiros)}) no se cuentan como gasto.</p>` : ''}</div>
     <div class="card"><h2>Fiado</h2><p style="margin:0">Deuda total de clientes hoy: <b class="warn">${M.fmt$(M.deudaTotal())}</b></p></div>
     <div class="btns"><button class="btn" data-act="informeDia">📤 Ver o reenviar informe de un día</button></div>`;
   return {
