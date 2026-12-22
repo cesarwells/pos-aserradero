@@ -2,7 +2,7 @@
 import * as DB from './db.js';
 import * as M from './model.js';
 import { state, SCREENS, ACT, esc, val, num, can, toast, done, openSheet, closeSheet, go, render, moneyInput, confirmSheet } from './ui.js';
-import { elegirCliente } from './app.js';
+import { elegirCliente, entregarPagado } from './app.js';
 import { AVISOS } from './notify.js';
 import { precioPieza, valorPulgada } from './catalogo.js';
 
@@ -59,13 +59,13 @@ function pedidoForm(base, editar = false) {
       const sena = num('pfS');
       if (sena > total) return toast('El abono no puede ser mayor que el total');
       const senas = sena > 0 ? [{ ts: Date.now(), dia: M.hoy(), monto: sena, medio: el.querySelector('#pfM .on').dataset.v, userId: state.user }] : [];
-      const p = DB.put('pedidos', { ts: Date.now(), userId: state.user, clienteId: base.clienteId, items: base.items, entrega, nota: val('pfN'), estado: 'pendiente', senas });
+      const p = DB.put('pedidos', M.conNumero('pedidos', { ts: Date.now(), userId: state.user, clienteId: base.clienteId, items: base.items, entrega, nota: val('pfN'), estado: 'pendiente', senas }));
       AVISOS.pedido(p);
       state.cart = [];
       state.armandoPedido = false;
       closeSheet();
       go('pedido', { id: p.id });
-      done('Pedido guardado', `${nomCli(p)} · para el ${fechaCorta(entrega)}`);
+      done(`Pedido #${p.num} guardado`, `${nomCli(p)} · para el ${fechaCorta(entrega)}`);
     }),
   });
 }
@@ -81,7 +81,7 @@ SCREENS.pedidos = () => {
   const fila = p => {
     const atras = (p.estado === 'pendiente' || p.estado === 'listo') && p.entrega && p.entrega < H;
     const saldo = totalDe(p) - senaDe(p);
-    return `<li class="tap" data-act="go" data-to="pedido" data-id="${p.id}"><div class="grow"><b>${esc(nomCli(p))}</b> ${pendienteRetiro(p) ? '<span class="pill warn">Pagado · falta retirar</span>' : `<span class="pill ${ESTADOS[p.estado].pill}">${ESTADOS[p.estado].nombre}</span>`}${p.retiros && p.estado !== 'entregado' ? ' <span class="pill">retirando</span>' : ''}
+    return `<li class="tap" data-act="go" data-to="pedido" data-id="${p.id}"><div class="grow"><b>${p.num ? `#${p.num} · ` : ''}${esc(nomCli(p))}</b> ${pendienteRetiro(p) ? '<span class="pill warn">Pagado · falta retirar</span>' : (p.estado === 'pendiente' || p.estado === 'listo') && saldo <= 0 ? '<span class="pill ok">Pagado · falta entregar</span>' : `<span class="pill ${ESTADOS[p.estado].pill}">${ESTADOS[p.estado].nombre}</span>`}${p.retiros && p.estado !== 'entregado' ? ' <span class="pill">retirando</span>' : ''}
       <div class="small">${p.items.map(l => esc(M.nombreLinea(l)) + (l.kind === 'madera' ? ` (${l.largo})` : '')).join(', ')}</div>
       <div class="small ${atras ? 'bad' : 'muted'}">${atras ? '⚠️ Atrasado · ' : ''}📅 ${fechaCorta(p.entrega)}${senaDe(p) ? ` · abonó ${M.fmt$(senaDe(p))}` : ''}</div></div>
       <div class="right"><b>${M.fmt$(totalDe(p))}</b>${p.estado !== 'entregado' && p.estado !== 'cancelado' && senaDe(p) ? `<div class="small muted">falta ${M.fmt$(saldo)}</div>` : ''}</div></li>`;
@@ -146,7 +146,7 @@ SCREENS.pedido = ({ id }) => {
     ${(p.retiros || []).length ? `<div class="card"><h2>Retiros</h2><ul class="list small">${p.retiros.map(x => `<li><div class="grow"><b>${new Date(x.ts).toLocaleDateString('es-CL')} ${M.hora(x.ts)}</b> · ${esc(usuario(x.userId))}<div>${x.items.map(it => esc(M.nombreLinea({ ...p.items[it.i], cantidad: it.cantidad }))).join(', ')}</div></div></li>`).join('')}</ul></div>` : ''}
     ${falta.length && (activo || p.estado === 'entregado') ? `<button class="btn block mb" data-act="retiroPedido" data-id="${p.id}" style="min-height:64px;font-size:1.15rem">🚚 Anotar lo que se lleva hoy</button>` : ''}
     ${activo ? `
-      <button class="btn ok block mb" data-act="entregarPedido" data-id="${p.id}" style="min-height:70px;font-size:1.25rem">💵 Cobrar el pedido</button>
+      <button class="btn ok block mb" data-act="entregarPedido" data-id="${p.id}" style="min-height:70px;font-size:1.25rem">${total - sena <= 0 ? '✅ Entregar (ya está pagado)' : '💵 Cobrar el pedido'}</button>
       <div class="btns mb">
         ${p.estado === 'pendiente' ? `<button class="btn" data-act="pedidoListo" data-id="${p.id}">✅ Marcar listo</button>` : `<button class="btn" data-act="pedidoPendiente" data-id="${p.id}">↩️ Volver a pendiente</button>`}
         <button class="btn" data-act="agregarSena" data-id="${p.id}">💵 Agregar abono</button>
@@ -158,7 +158,7 @@ SCREENS.pedido = ({ id }) => {
       <div class="btns"><button class="btn sm" data-act="editarPedido" data-id="${p.id}">✏️ Cambiar fecha o nota</button><button class="btn sm danger" data-act="cancelarPedido" data-id="${p.id}">Cancelar pedido</button></div>`
     : p.estado === 'entregado' ? `<div class="banner ${falta.length ? 'warn' : 'ok'}">${falta.length ? '💵 Pagado' : '📦 Entregado'} el ${new Date(p.entregadoTs).toLocaleDateString('es-CL')} a las ${M.hora(p.entregadoTs)} por ${esc(usuario(p.entregadoPor))}${falta.length ? '. Falta que retire lo de arriba.' : ''}</div>`
     : `<div class="banner warn">Cancelado${p.canceladoTs ? ' el ' + new Date(p.canceladoTs).toLocaleDateString('es-CL') : ''}${p.senaDevuelta ? ' · se devolvió el abono' : ''}</div>${can('admin') ? `<button class="btn block" data-act="pedidoPendiente" data-id="${p.id}">Reactivar pedido</button>` : ''}`}`;
-  return { title: 'Pedido', html };
+  return { title: 'Pedido' + (p.num ? ' #' + p.num : ''), html };
 };
 ACT.pedidoListo = d => { const p = DB.get('pedidos', d.id); DB.put('pedidos', { ...p, estado: 'listo', listoTs: Date.now() }); render(); toast('Marcado como listo. Puedes avisarle al cliente.'); };
 ACT.pedidoPendiente = d => { const p = DB.get('pedidos', d.id); DB.put('pedidos', { ...p, estado: 'pendiente' }); render(); };
@@ -249,6 +249,7 @@ function cobrarPedido(p) {
   state.cart = p.items.map(l => ({ ...l }));
   state.pedidoEntrega = p.id;
   state.armandoPedido = false;
+  if (totalDe(p) - senaDe(p) <= 0) { state.descuento = 0; state.conIva = false; go('vender', {}, false); return entregarPagado(); }
   go('vender', {}, false);
   setTimeout(() => ACT.cobrar(), 50);
 };

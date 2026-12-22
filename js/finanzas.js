@@ -257,6 +257,7 @@ export function ingresoSheet() {
     <label>¿Cuánto?</label>${moneyInput('inMonto', '')}
     <label>Detalle <small>(opcional)</small></label><input id="inDet">
     <label>Fecha <small>(cámbiala si fue otro día)</small></label><input id="inFecha" type="date" value="${M.hoy()}" max="${M.hoy()}">
+    ${M.pedidosPorPagar().length ? `<div class="card" style="padding:10px 12px;margin-top:12px"><b>¿Es el pago de un pedido?</b> Anótalo en el pedido para que se descuente:<div class="chips mt">${M.pedidosPorPagar().map(x => `<button data-act="inPedido" data-id="${x.p.id}">#${x.p.num || ''} ${esc(DB.get('clientes', x.p.clienteId)?.nombre || '')} · falta ${M.fmt$(x.falta)}</button>`).join('')}</div></div>` : ''}
     <p class="muted small" style="margin:8px 0 0">Entra a la caja. Para ventas, pagos de fiado o abonos usa sus botones.</p>
     <button class="btn ok block mt" id="inOk" style="min-height:60px">Guardar ingreso</button>`, {
     mount: el => el.querySelector('#inOk').addEventListener('click', () => {
@@ -271,6 +272,7 @@ export function ingresoSheet() {
   });
 }
 ACT.ingreso = () => ingresoSheet();
+ACT.inPedido = d => { closeSheet(); ACT.agregarSena({ id: d.id }); };
 ACT.diaPrestamo = () => prestarSheet();
 ACT.borrarIngreso = d => confirmSheet('¿Borrar este ingreso?', 'Se quitará del cuadre de caja.', 'Borrar', () => { DB.remove('ingresos', d.id); render(); }, true);
 
@@ -283,16 +285,16 @@ SCREENS.dia = () => {
   const ventas = DB.all('ventas', true).filter(v => v.dia === dia && !v._del && (verBorradas || !v.anulada));
   const nombreC = id => DB.get('clientes', id)?.nombre || '';
   const L = [];
-  for (const v of ventas) L.push({ ts: v.ts, tipo: M.esDev(v) ? 'Devolución' : 'Venta', det: v.items.map(it => M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })).join(', '), sub: M.pagoTexto(v, false) + (v.clienteId ? ' · ' + nombreC(v.clienteId) : ''), monto: v.total, signo: v.total < 0 ? '−' : '+', cls: v.anulada ? 'muted' : 'ok', act: `data-act="verVenta" data-id="${v.id}"`, tachar: v.anulada, quien: v.userId, pill: v.anulada ? 'borrada' : '' });
+  for (const v of ventas) L.push({ ts: v.ts, tipo: (M.esDev(v) ? 'Devolución ' : 'Venta ') + M.numVenta(v), esVenta: true, det: v.items.map(it => M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })).join(', '), sub: M.pagoTexto(v, false) + (v.clienteId ? ' · ' + nombreC(v.clienteId) : ''), monto: v.total, signo: v.total < 0 ? '−' : '+', cls: v.anulada ? 'muted' : 'ok', act: `data-act="verVenta" data-id="${v.id}"`, tachar: v.anulada, quien: v.userId, pill: v.anulada ? 'borrada' : '' });
   for (const a of d.abonos) L.push({ ts: a.ts, tipo: 'Pago de fiado', det: nombreC(a.clienteId), sub: (M.PAGOS[a.medio]?.nombre || a.medio) + (a.estado === 'pendiente' ? ' · por confirmar' : ''), monto: a.monto, signo: '+', cls: 'ok', quien: a.userId });
-  for (const s2 of d.senas) L.push({ ts: s2.ts, tipo: 'Abono de pedido', det: nombreC(s2.pedido.clienteId), sub: M.PAGOS[s2.medio]?.nombre || s2.medio, monto: s2.monto, signo: '+', cls: 'ok', quien: s2.userId });
+  for (const s2 of d.senas) L.push({ ts: s2.ts, tipo: 'Abono de pedido' + (s2.pedido.num ? ' #' + s2.pedido.num : ''), det: nombreC(s2.pedido.clienteId), sub: M.PAGOS[s2.medio]?.nombre || s2.medio, monto: s2.monto, signo: '+', cls: 'ok', quien: s2.userId });
   for (const x of d.ingresos) L.push({ ts: x.ts, tipo: 'Ingreso', det: x.motivo, sub: 'Entró a la caja', monto: x.monto, signo: '+', cls: 'ok', quien: x.userId, borrar: can('admin') ? `borrarIngreso" data-id="${x.id}` : '' });
   for (const x of d.devPrestamos) L.push({ ts: x.ts, tipo: 'Devolución de préstamo', det: DB.get('trabajadores', x.trabajadorId)?.nombre || '', sub: x.medio === 'sueldo' ? 'Descontado del sueldo' : 'En efectivo', monto: x.monto, signo: x.medio === 'sueldo' ? '' : '+', cls: x.medio === 'sueldo' ? 'muted' : 'ok', quien: x.userId });
   for (const s2 of d.salidas) L.push({ ts: s2.ts, tipo: M.MOTIVOS_SALIDA[s2.motivo]?.nombre || s2.motivo, det: s2.detalle || '', sub: 'Salió de la caja', monto: s2.monto, signo: '−', cls: 'bad', quien: s2.userId, borrar: can('admin') || s2.userId === state.user ? `egBorrarSalida" data-id="${s2.id}` : '' });
   if (can('gastos')) for (const x of salidasPeriodo(dia, dia)) if (x.col !== 'salidas' && x.origen !== 'caja') L.push({ ts: x.ts, tipo: x.cat, det: x.detalle, sub: x.origen === 'pendiente' ? 'Por pagar' : (ORIGEN[x.origen] || x.origen), monto: x.monto, signo: '−', cls: 'bad', quien: x.userId, act: `data-act="${x.col === 'compras' ? 'compra' : 'gasto'}" data-id="${x.id}"` });
   L.sort((a, b) => b.ts - a.ts);
-  const entro = L.filter(x => x.signo === '+' && x.tipo !== 'Venta' && x.tipo !== 'Devolución').reduce((a, x) => a + x.monto, 0) + ventas.filter(v => !v.anulada).reduce((a, v) => a + M.partes(v).filter(p => p.medio !== 'fiado').reduce((t, p) => t + p.monto, 0), 0);
-  const salio = L.filter(x => x.signo === '−' && !x.tachar && x.tipo !== 'Devolución').reduce((a, x) => a + x.monto, 0);
+  const entro = L.filter(x => x.signo === '+' && !x.esVenta).reduce((a, x) => a + x.monto, 0) + ventas.filter(v => !v.anulada).reduce((a, v) => a + M.partes(v).filter(p => p.medio !== 'fiado').reduce((t, p) => t + p.monto, 0), 0);
+  const salio = L.filter(x => x.signo === '−' && !x.tachar && !x.esVenta).reduce((a, x) => a + x.monto, 0);
   const nav = can('historial') ? `<div class="row mb" style="justify-content:space-between"><button class="btn sm" data-act="diaMover" data-v="-1">‹ Día anterior</button><b>${dia === hoy ? 'Hoy' : M.fechaLarga(dia)}</b><button class="btn sm" data-act="diaMover" data-v="1" ${dia >= hoy ? 'disabled' : ''}>Día siguiente ›</button></div>` : `<p class="muted" style="margin:0 4px 10px">${M.fechaLarga(dia)}</p>`;
   const html = `
     ${nav}
@@ -306,8 +308,24 @@ SCREENS.dia = () => {
       <button class="btn" data-act="egreso" data-v="retiro">Retiro</button>
       <button class="btn" data-act="diaPrestamo">Préstamo</button>
     </div>` : ''}
+    <input id="diaBuscar" type="text" inputmode="numeric" placeholder="🔍 Buscar por número (venta o pedido)" autocomplete="off" style="margin-bottom:8px">
+    <ul class="list card" id="diaRes" style="display:none;margin-bottom:12px"></ul>
     <div class="card"><h2>Movimientos ${dia === hoy ? 'de hoy' : 'del día'}</h2><ul class="list">${L.length ? L.map(x => `<li ${x.act ? 'class="tap" ' + x.act : ''} style="${x.tachar ? 'opacity:.5' : ''}"><div class="grow"><div><b>${M.hora(x.ts)}</b> · <b>${esc(x.tipo)}</b> ${x.pill ? `<span class="pill bad">${x.pill}</span>` : ''}</div>${x.det ? `<div class="small">${esc(x.det)}</div>` : ''}<div class="small muted">${x.sub ? esc(x.sub.replace(/<[^>]+>/g, '')) + ' · ' : ''}${esc(usuarioNombre(x.quien))}</div></div><b class="${x.cls}" style="${x.tachar ? 'text-decoration:line-through' : ''}">${x.signo}${M.fmt$(Math.abs(x.monto))}</b>${x.borrar && dia === hoy ? `<button class="btn sm danger" data-act="${x.borrar}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">Todavía no hay movimientos hoy.</li>'}</ul></div>`;
-  return { title: 'Ventas del día', html };
+  return {
+    title: 'Ventas del día', html,
+    mount: app => {
+      const i = app.querySelector('#diaBuscar'), res = app.querySelector('#diaRes');
+      i.addEventListener('input', () => {
+        const n = Number(i.value.replace(/\D/g, ''));
+        if (!n) { res.style.display = 'none'; return; }
+        const vs = DB.all('ventas').filter(v => v.num === n && (can('historial') || (v.dia === hoy && !v.anulada)));
+        const ps = DB.all('pedidos').filter(p => p.num === n);
+        res.innerHTML = [...vs.map(v => `<li class="tap" data-act="verVenta" data-id="${v.id}"><div class="grow"><b>Venta #${v.num}</b>${v.anulada ? ' <span class="pill bad">borrada</span>' : ''}<div class="small muted">${fechaCorta(v.dia)} ${M.hora(v.ts)} · ${esc(M.pagoTexto(v, false))}</div></div><b>${M.fmt$(v.total)}</b></li>`),
+          ...ps.map(p => `<li class="tap" data-act="go" data-to="pedido" data-id="${p.id}"><div class="grow"><b>Pedido #${p.num}</b><div class="small muted">${esc(DB.get('clientes', p.clienteId)?.nombre || '')} · ${new Date(p.ts).toLocaleDateString('es-CL')}</div></div><b>${M.fmt$(p.items.reduce((t, l) => t + l.total, 0))}</b></li>`)].join('') || '<li class="muted">No hay ventas ni pedidos con ese número.</li>';
+        res.style.display = '';
+      });
+    },
+  };
 };
 ACT.diaMover = d => {
   const cur = state.diaVer || M.hoy();

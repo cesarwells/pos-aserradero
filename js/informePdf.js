@@ -159,9 +159,9 @@ export async function pdfCierre(dia) {
       if (M.esDev(v)) que = 'DEVOLUCIÓN\n' + que;
       if (v.anulada) que = `BORRADA por ${nombreU(v.anuladaPor)} a las ${hh(v.anuladaTs)}\n` + que;
       if (v.pedidoId) que += '\n(Entrega de pedido)';
-      return [String(i + 1), hh(v.ts), nombreU(v.userId), que, M.pagoTexto(v, false) + (c ? '\n' + c.nombre : '') + (v.vuelto ? `\nPagó con ${M.fmt$(v.recibido)}` : ''), M.fmt$(v.total)];
+      return [v.num ? '#' + v.num : String(i + 1), hh(v.ts), nombreU(v.userId), que, M.pagoTexto(v, false) + (c ? '\n' + c.nombre : '') + (v.vuelto ? `\nPagó con ${M.fmt$(v.recibido)}` : ''), M.fmt$(v.total)];
     }) : [['', '', '', 'No hubo ventas', '', '']],
-    columnStyles: { 0: { cellWidth: 7 }, 1: { cellWidth: 17 }, 2: { cellWidth: 20 }, 4: { cellWidth: 34 }, 5: { cellWidth: 22, halign: 'right', fontStyle: 'bold' } },
+    columnStyles: { 0: { cellWidth: 11 }, 1: { cellWidth: 15 }, 2: { cellWidth: 20 }, 4: { cellWidth: 34 }, 5: { cellWidth: 22, halign: 'right', fontStyle: 'bold' } },
     didParseCell: c => { const v = todas[c.row.index]; if (c.section === 'body' && v && v.anulada) { c.cell.styles.textColor = [150, 150, 150]; c.cell.styles.fontStyle = c.column.index === 5 ? 'normal' : c.cell.styles.fontStyle; } if (c.section === 'body' && v && M.esDev(v) && !v.anulada) c.cell.styles.textColor = [181, 83, 20]; },
   });
 

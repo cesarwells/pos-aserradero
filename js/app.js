@@ -116,7 +116,8 @@ function cierreAutomatico() {
   }
 }
 setInterval(cierreAutomatico, 60000);
-const ajustes = () => { ajustarCharlata(); completarCatalogo(); unirPerfiles(); cierreAutomatico(); };
+const ajustes = () => { ajustarCharlata(); completarCatalogo(); unirPerfiles(); cierreAutomatico(); M.numerar(); };
+setInterval(() => M.numerar(), 20000);
 ajustes(); setTimeout(ajustes, 8000);
 
 state.user = localStorage.getItem(LS_USER);
@@ -802,6 +803,8 @@ function fechaVenta() {
   const [y, m, d] = f.split('-').map(Number);
   return { ts: new Date(y, m - 1, d, 12, 0).getTime(), dia: f, otraFecha: true, anotadaTs: Date.now() };
 }
+// Pedido ya pagado completo con abonos: se entrega sin cobrar nada (queda la venta en $0 con su madera)
+export function entregarPagado() { guardarVenta('efectivo'); }
 function guardarVenta(pago, clienteId = null, pagos = null) {
   const neto = state.cart.reduce((s, l) => s + l.total, 0);
   const iva = state.conIva ? Math.round(neto * 0.19) : 0;
@@ -816,7 +819,7 @@ function guardarVenta(pago, clienteId = null, pagos = null) {
     const ks = Object.keys(pagos);
     if (ks.length <= 1) { pago = ks[0] || 'efectivo'; pagos = null; } // un solo medio: venta normal
   }
-  const v = DB.put('ventas', { ...(pagos ? { pagos } : {}), ...fechaVenta(), userId: state.user, items: state.cart, total, bruto, neto, iva, descuento, sena, pago, ...(state._recibido ? { recibido: state._recibido, vuelto: state._recibido - (pagos ? pagos.efectivo || 0 : total) } : {}), clienteId: pago === 'fiado' || (pagos && pagos.fiado) || pe ? clienteId : null, pedidoId: pe ? pe.id : null });
+  const v = DB.put('ventas', M.conNumero('ventas', { ...(pagos ? { pagos } : {}), ...fechaVenta(), userId: state.user, items: state.cart, total, bruto, neto, iva, descuento, sena, pago, ...(state._recibido ? { recibido: state._recibido, vuelto: state._recibido - (pagos ? pagos.efectivo || 0 : total) } : {}), clienteId: pago === 'fiado' || (pagos && pagos.fiado) || pe ? clienteId : null, pedidoId: pe ? pe.id : null }));
   if (pe) DB.put('pedidos', { ...pe, estado: 'entregado', entregadoTs: Date.now(), entregadoPor: state.user, ventaId: v.id });
   if (M.montoPago(v, 'fiado')) AVISOS.fiado(v);
   if (pe) AVISOS.pedidoEntregado(pe, v);
@@ -827,11 +830,11 @@ function guardarVenta(pago, clienteId = null, pagos = null) {
   closeSheet();
   render();
   const c = clienteId ? DB.get('clientes', clienteId) : null;
-  if (pe) return done('Pedido entregado', `${M.fmt$(total)} cobrado · ${c ? c.nombre : ''}`);
+  if (pe) return done(`Pedido #${pe.num || ''} entregado`, `Venta ${M.numVenta(v)} · ${M.fmt$(total)} cobrado · ${c ? c.nombre : ''}`);
   const vu = state._recibido ? v.vuelto : null;
   state._recibido = 0;
-  if (vu != null) return done('Vuelto: ' + M.fmt$(vu), `Pagó con ${M.fmt$(v.recibido)} en efectivo · venta de ${M.fmt$(total)}`, 5000);
-  done('Venta guardada', `${M.fmt$(total)} · ${M.pagoTexto(v, false)}${c ? ' · ' + c.nombre : ''}`, v.pagos ? 3500 : 1600);
+  if (vu != null) return done('Vuelto: ' + M.fmt$(vu), `Venta ${M.numVenta(v)} · pagó con ${M.fmt$(v.recibido)} en efectivo · venta de ${M.fmt$(total)}`, 5000);
+  done(`Venta ${M.numVenta(v)} guardada`, `${M.fmt$(total)} · ${M.pagoTexto(v, false)}${c ? ' · ' + c.nombre : ''}`, v.pagos ? 3500 : 1600);
 }
 
 // Elegir cliente (para fiado)

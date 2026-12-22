@@ -18,7 +18,7 @@ const deudaVista = id => { const d = M.deudaCliente(id); return can('pagos') ? d
 // Lo que falta pagar de pedidos que siguen abiertos. Se muestra en Fiados, pero aparte:
 // no se suma a la deuda de fiado (se paga al cobrar el pedido; si ahí se fía, recién pasa a fiado).
 const pedidosPorPagar = M.pedidosPorPagar;
-const listaPedidosPorPagar = (lista, conNombre) => `<ul class="list">${lista.map(x => `<li class="tap" data-act="go" data-to="pedido" data-id="${x.p.id}"><div class="grow"><b>${conNombre ? esc(DB.get('clientes', x.p.clienteId)?.nombre || 'Cliente') : 'Pedido del ' + new Date(x.p.ts).toLocaleDateString('es-CL')}</b><div class="muted small">${conNombre ? 'Pedido del ' + new Date(x.p.ts).toLocaleDateString('es-CL') + ' · ' : ''}${esc(x.p.items.map(l => M.nombreLinea(l)).join(', '))}</div></div><b class="warn">${M.fmt$(x.falta)}</b><span class="muted">›</span></li>`).join('')}</ul>`;
+const listaPedidosPorPagar = (lista, conNombre) => `<ul class="list">${lista.map(x => `<li class="tap" data-act="go" data-to="pedido" data-id="${x.p.id}"><div class="grow"><b>${conNombre ? esc(DB.get('clientes', x.p.clienteId)?.nombre || 'Cliente') : 'Pedido ' + (x.p.num ? '#' + x.p.num + ' · ' : '') + new Date(x.p.ts).toLocaleDateString('es-CL')}</b><div class="muted small">${conNombre ? 'Pedido ' + (x.p.num ? '#' + x.p.num + ' · ' : '') + new Date(x.p.ts).toLocaleDateString('es-CL') + ' · ' : ''}${esc(x.p.items.map(l => M.nombreLinea(l)).join(', '))}</div></div><b class="warn">${M.fmt$(x.falta)}</b><span class="muted">›</span></li>`).join('')}</ul>`;
 
 SCREENS.fiados = () => {
   const q = (state.fBuscar || '').toLowerCase();
@@ -93,7 +93,7 @@ SCREENS.cliente = ({ id }) => {
     </div>
     ${pedidosPorPagar(id).length ? `<div class="card"><h2>📋 Falta pagar en pedidos</h2><p class="muted small" style="margin-top:0">Se cobra al entregar el pedido.</p>${listaPedidosPorPagar(pedidosPorPagar(id), false)}</div>` : ''}
     <div class="card"><h2>Movimientos</h2><ul class="list">${mov.length ? mov.map(m => m.tipo === 'v'
-      ? `<li><div class="grow"><b>${M.esDev(m.v) ? 'Devolvió' : 'Llevó fiado'}</b> <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${esc(usuarioNombre(m.v.userId))}</span><div class="small">${m.v.items.map(it => esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })) + (it.kind === 'madera' ? ` (${it.largo} m)` : '')).join(', ')}</div></div>${m.v.pagos ? `<div class="small muted">Compra de ${M.fmt$(m.v.total)} · ${M.pagoTexto(m.v, false)}</div>` : ''}<b class="${M.montoPago(m.v, 'fiado') < 0 ? 'ok' : 'warn'}">${M.montoPago(m.v, 'fiado') < 0 ? '' : '+'}${M.fmt$(M.montoPago(m.v, 'fiado'))}</b></li>`
+      ? `<li><div class="grow"><b>${M.esDev(m.v) ? 'Devolvió' : 'Llevó fiado'} ${M.numVenta(m.v)}</b> <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${esc(usuarioNombre(m.v.userId))}</span><div class="small">${m.v.items.map(it => esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })) + (it.kind === 'madera' ? ` (${it.largo} m)` : '')).join(', ')}</div></div>${m.v.pagos ? `<div class="small muted">Compra de ${M.fmt$(m.v.total)} · ${M.pagoTexto(m.v, false)}</div>` : ''}<b class="${M.montoPago(m.v, 'fiado') < 0 ? 'ok' : 'warn'}">${M.montoPago(m.v, 'fiado') < 0 ? '' : '+'}${M.fmt$(M.montoPago(m.v, 'fiado'))}</b></li>`
       : `<li><div class="grow"><b>Pagó</b> ${m.a.estado === 'pendiente' && can('pagos') ? '<span class="pill warn">por confirmar</span>' : m.a.estado === 'rechazado' ? '<span class="pill bad">rechazado</span>' : ''} <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${M.PAGOS[m.a.medio]?.nombre || ''} · ${esc(usuarioNombre(m.a.userId))}</span>${m.a.nota ? `<div class="small muted">${esc(m.a.nota)}</div>` : ''}</div><b class="ok" style="${m.a.estado === 'rechazado' ? 'text-decoration:line-through;opacity:.5' : ''}">−${M.fmt$(m.a.monto)}</b>${can('admin') ? `<button class="btn sm danger" data-act="borrarAbono" data-id="${m.a.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">Sin movimientos.</li>'}</ul></div>
     ${can('admin') && !mov.length && !DB.all('pedidos').some(p => p.clienteId === id) ? `<button class="btn danger block" data-act="borrarCliente" data-id="${c.id}">Borrar cliente</button>` : ''}`;
   return { title: 'Cliente', html };
@@ -107,7 +107,7 @@ ACT.abono = d => {
   const peds = pedidosPorPagar(c.id);
   const admin = can('pagos');
   // A qué se abona: al fiado o a un pedido (si debe por pedidos)
-  const destinos = [...(deuda || !peds.length ? [{ k: 'fiado', n: 'Fiado', falta: deuda }] : []), ...peds.map(x => ({ k: x.p.id, n: 'Pedido del ' + new Date(x.p.ts).toLocaleDateString('es-CL'), falta: x.falta }))];
+  const destinos = [...(deuda || !peds.length ? [{ k: 'fiado', n: 'Fiado', falta: deuda }] : []), ...peds.map(x => ({ k: x.p.id, n: 'Pedido ' + (x.p.num ? '#' + x.p.num + ' · ' : '') + new Date(x.p.ts).toLocaleDateString('es-CL'), falta: x.falta }))];
   const totalDebe = destinos.reduce((t, x) => t + x.falta, 0);
   openSheet('Registrar pago', `
     <p style="margin-top:0"><b>${esc(c.nombre)}</b> debe <b class="warn">${M.fmt$(totalDebe)}</b></p>
@@ -371,7 +371,7 @@ SCREENS.ventas = () => {
     <div class="card"><ul class="list">${vs.length ? vs.map(v => {
       const c = v.clienteId ? DB.get('clientes', v.clienteId) : null;
       const pills = (v.anulada ? `<span class="pill bad">borrada por ${esc(usuarioNombre(v.anuladaPor))}</span>` : '') + (M.esDev(v) ? '<span class="pill warn">devolución</span>' : '') + (v.otraFecha ? '<span class="pill">anotada después</span>' : '') + (admin && (v.cambios || []).length ? '<span class="pill">con cambios</span>' : '');
-      return `<li class="tap" data-act="verVenta" data-id="${v.id}" style="${v.anulada ? 'opacity:.5' : ''}"><div class="grow"><div><b>${M.hora(v.ts)}</b> · ${esc(usuarioNombre(v.userId))} ${pills}</div><div class="small">${v.items.map(it => (M.esDev(v) ? '' : '') + esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })) + (it.kind === 'madera' ? ` (${it.largo})` : '')).join(', ')}</div><div class="small muted">${M.pagoTexto(v)}${c ? ' · ' + esc(c.nombre) : ''}</div></div><b style="${v.anulada ? 'text-decoration:line-through' : ''}">${M.fmt$(v.total)}</b></li>`;
+      return `<li class="tap" data-act="verVenta" data-id="${v.id}" style="${v.anulada ? 'opacity:.5' : ''}"><div class="grow"><div><b>${M.numVenta(v)}</b> · ${M.hora(v.ts)} · ${esc(usuarioNombre(v.userId))} ${pills}</div><div class="small">${v.items.map(it => (M.esDev(v) ? '' : '') + esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })) + (it.kind === 'madera' ? ` (${it.largo})` : '')).join(', ')}</div><div class="small muted">${M.pagoTexto(v)}${c ? ' · ' + esc(c.nombre) : ''}</div></div><b style="${v.anulada ? 'text-decoration:line-through' : ''}">${M.fmt$(v.total)}</b></li>`;
     }).join('') : '<li class="muted">No hay ventas.</li>'}</ul></div>`;
   return {
     title: 'Ventas del día', html,
@@ -405,7 +405,7 @@ ACT.verVenta = d => {
   const hayDevolver = !dev && v.items.some((it, i) => it.cantidad - (ya[i] || 0) > 0);
   const ed = puedeEditar(v);
   const hist = can('historial') ? [...(v.cambios || []), ...(v.anulada ? [{ ts: v.anuladaTs, userId: v.anuladaPor, que: 'Borró la venta' }] : [])] : [];
-  openSheet((dev ? 'Devolución de las ' : 'Venta de las ') + M.hora(v.ts), `
+  openSheet((dev ? 'Devolución ' : 'Venta ') + M.numVenta(v) + ' · ' + M.hora(v.ts), `
     <p class="muted" style="margin-top:0">${new Date(v.ts).toLocaleDateString('es-CL')} · ${dev ? 'la hizo' : 'vendió'} ${esc(usuarioNombre(v.userId))}${orig ? ` · de la venta de las ${M.hora(orig.ts)}${orig.dia !== v.dia ? ' del ' + new Date(orig.ts).toLocaleDateString('es-CL') : ''}` : ''}</p>
     <ul class="list">${v.items.map((it, i) => `<li><div class="grow"><b>${esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) }))}</b>${it.kind === 'madera' ? ` <span class="pill">${it.largo} m</span>` : ''}<div class="muted small">${M.fmt$(it.precio)} c/u${it.despacho ? ' + despacho ' + M.fmt$(it.despacho) : ''}${ya[i] ? ` · <b class="warn">devolvió ${M.fmtN(ya[i])}</b>` : ''}</div></div><b>${M.fmt$(it.total)}</b></li>`).join('')}</ul>
     ${v.iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>${v.iva > 0 ? '+' : ''}${M.fmt$(v.iva)}</b></div>` : ''}
@@ -512,7 +512,7 @@ ACT.ventaDevolver = d => {
       el.querySelector('#dvOk').addEventListener('click', () => {
         const r = calc();
         if (!r.its.length) return toast('Escribe cuánto devuelve');
-        DB.put('ventas', { ts: Date.now(), dia: M.hoy(), userId: state.user, items: r.its, neto: r.neto, iva: r.iva, bruto: r.total, sena: 0, total: r.total, pago: v.pago, ...(v.pagos ? { pagos: M.escalarPagos(v.pagos, r.total) } : {}), clienteId: v.clienteId, devolucionDe: v.id });
+        DB.put('ventas', M.conNumero('ventas', { ts: Date.now(), dia: M.hoy(), userId: state.user, items: r.its, neto: r.neto, iva: r.iva, bruto: r.total, sena: 0, total: r.total, pago: v.pago, ...(v.pagos ? { pagos: M.escalarPagos(v.pagos, r.total) } : {}), clienteId: v.clienteId, devolucionDe: v.id }));
         const que = `Devolución: ${r.its.map(x => M.nombreLinea({ ...x, cantidad: -x.cantidad })).join(', ')} (${M.fmt$(-r.total)})`;
         registrarCambio(v, que);
         closeSheet(); render();

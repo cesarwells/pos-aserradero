@@ -353,3 +353,28 @@ export function ordenProductos(a, b) {
   const t = ['tabla', 'tapa', 'palo'];
   return t.indexOf(a.tipo) - t.indexOf(b.tipo) || a.grosor - b.grosor || a.ancho - b.ancho || (a.calidad || '').localeCompare(b.calidad || '');
 }
+
+// ---- Número de venta y de pedido (#12) ----
+// Se asigna al crear: el mayor número visto + 1. Se vende desde varios celulares, así que si dos
+// toman el mismo número antes de sincronizar, el más antiguo lo conserva y el otro (solo en el
+// celular que lo creó) pasa al siguiente libre. Los registros antiguos se numeran por fecha.
+const LS_DEV = 'pos_aserradero_dev';
+export const dispositivo = () => { let d = localStorage.getItem(LS_DEV); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem(LS_DEV, d); } return d; };
+const maxNum = col => DB.all(col, true).reduce((m, r) => Math.max(m, Number(r.num) || 0), 0);
+export function conNumero(col, rec) { return { ...rec, num: maxNum(col) + 1, dev: dispositivo() }; }
+export function numerar() {
+  const yo = dispositivo();
+  for (const col of ['ventas', 'pedidos']) {
+    const recs = DB.all(col, true).sort((a, b) => (a.ts - b.ts) || String(a.id).localeCompare(String(b.id)));
+    // Antiguos sin número: se numeran en orden de fecha
+    let max = recs.reduce((m, r) => Math.max(m, Number(r.num) || 0), 0);
+    for (const r of recs) if (!r.num) DB.put(col, { ...r, num: ++max });
+    // Repetidos: el más antiguo se queda con el número
+    const visto = new Map();
+    for (const r of DB.all(col, true).sort((a, b) => (a.ts - b.ts) || String(a.id).localeCompare(String(b.id)))) {
+      if (!visto.has(r.num)) { visto.set(r.num, r.id); continue; }
+      if (!r.dev || r.dev === yo) DB.put(col, { ...r, num: ++max });
+    }
+  }
+}
+export const numVenta = v => v && v.num ? `#${v.num}` : '';
