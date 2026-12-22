@@ -88,7 +88,7 @@ SCREENS.cliente = ({ id }) => {
         <button class="btn ok" data-act="abono" data-id="${c.id}">💵 Registrar pago</button>
       </div>
       <div class="btns mt">
-        <a class="btn sm" href="tel:${esc(c.telefono.replace(/\s/g, ''))}">📞 Llamar</a>
+        ${c.telefono ? `<a class="btn sm" href="tel:${esc(c.telefono.replace(/\s/g, ''))}">📞 Llamar</a>` : ''}
         ${tel ? `<a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/${tel}${d.deuda > 0 ? '?text=' + msgCobro : ''}">💬 WhatsApp</a>` : ''}
       </div>
     </div>

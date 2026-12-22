@@ -878,7 +878,7 @@ ACT.nuevoClienteFiado = () => clienteForm(null, c => state._onPick(c.id));
 export function clienteForm(c, onSave) {
   openSheet(c ? 'Editar cliente' : 'Cliente nuevo', `
     <label>Nombre <small>(obligatorio)</small></label><input id="clNom" value="${esc(c?.nombre)}" autocomplete="off">
-    <label>Teléfono <small>(obligatorio)</small></label><input id="clTel" type="tel" inputmode="tel" value="${esc(c?.telefono)}" placeholder="9 1234 5678">
+    <label>Teléfono <small>(opcional)</small></label><input id="clTel" type="tel" inputmode="tel" value="${esc(c?.telefono)}" placeholder="9 1234 5678">
     <label>Dirección <small>(opcional)</small></label><input id="clDir" value="${esc(c?.direccion)}">
     <label>Notas <small>(opcional)</small></label><input id="clNot" value="${esc(c?.notas)}">
     <button class="btn primary block mt" id="clOk">Guardar</button>`, {
@@ -886,7 +886,7 @@ export function clienteForm(c, onSave) {
     mount: el => el.querySelector('#clOk').addEventListener('click', () => {
       const nombre = val('clNom'), telefono = val('clTel');
       if (!nombre) return toast('Falta el nombre');
-      if (telefono.replace(/\D/g, '').length < 8) return toast('Falta el teléfono');
+      if (telefono && telefono.replace(/\D/g, '').length < 8) return toast('Revisa el teléfono (o déjalo vacío)');
       const rec = DB.put('clientes', { ...(c || { creado: Date.now(), creadoPor: state.user }), nombre, telefono, direccion: val('clDir'), notas: val('clNot') });
       closeSheet();
       onSave && onSave(rec);
