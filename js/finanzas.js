@@ -14,6 +14,17 @@ import { AVISOS } from './notify.js';
 import { prestarSheet } from './prestamos.js';
 import { totales as totalesCub } from './cubicacion.js';
 
+// Cuánta plata debería haber por cada medio (mismo cálculo que la caja)
+export function deberiaHaberCard(d, sinEfectivo = false) {
+  const ef = d.caja ? (d.caja.cerrada ? d.contado : d.esperado) : null;
+  return `<div class="card"><h2>💰 ${sinEfectivo ? 'Plata fuera de la caja' : 'Cuánto debería haber'}</h2><table class="t"><tbody>
+    ${sinEfectivo ? '' : `<tr><td>${M.PAGOS.efectivo.icon} <b>Efectivo en caja</b>${d.caja && d.caja.cerrada ? ' <span class="muted small">(al cerrar)</span>' : ''}</td><td class="n"><b class="ok">${ef == null ? 'caja sin abrir' : M.fmt$(ef)}</b></td></tr>`}
+    <tr><td>${M.PAGOS.transferencia.icon} <b>Transferencias</b> <span class="muted small">(en la cuenta)</span></td><td class="n"><b>${M.fmt$(d.recibido.transferencia)}</b></td></tr>
+    <tr><td>${M.PAGOS.tarjeta.icon} <b>Tarjeta</b> <span class="muted small">(en la máquina)</span></td><td class="n"><b>${M.fmt$(d.recibido.tarjeta)}</b></td></tr>
+    <tr><td>${M.PAGOS.fiado.icon} Fiado <span class="muted small">(no entró plata)</span></td><td class="n warn">${M.fmt$(d.porPago.fiado)}</td></tr>
+  </tbody></table><p class="small muted" style="margin:8px 0 0">Transferencias y tarjeta incluyen ventas, pagos de fiado y abonos de pedidos.</p></div>`;
+}
+
 const usuarioNombre = id => DB.get('usuarios', id)?.nombre || '';
 const fechaCorta = dia => dia ? dia.split('-').reverse().slice(0, 2).join('-') : '';
 const tsDe = dia => { if (dia === M.hoy()) return Date.now(); const [y, m, d] = dia.split('-').map(Number); return new Date(y, m - 1, d, 12, 0).getTime(); };
@@ -300,8 +311,9 @@ SCREENS.dia = () => {
     ${nav}
     <div class="kpis">
       <div class="kpi"><div class="l">Vendido ${dia === hoy ? 'hoy' : ''}</div><div class="v">${M.fmt$(d.total)}</div><div class="small muted">${M.nVentas(d.ventas)} ventas</div></div>
-      <div class="kpi"><div class="l">Efectivo en caja</div><div class="v ok">${d.caja ? M.fmt$(d.caja.cerrada ? d.contado : d.esperado) : '—'}</div><div class="small">Entró <b class="ok">${M.fmt$(entro)}</b> · salió <b class="bad">${M.fmt$(salio)}</b></div></div>
+      <div class="kpi"><div class="l">Entró / salió</div><div class="small">Entró <b class="ok">${M.fmt$(entro)}</b></div><div class="small">Salió <b class="bad">${M.fmt$(salio)}</b></div></div>
     </div>
+    ${deberiaHaberCard(d)}
     ${dia === hoy ? `<div class="movgrid">
       <button class="btn ok" data-act="ingreso">＋ Ingreso</button>
       <button class="btn" data-act="egreso">💸 Egreso</button>

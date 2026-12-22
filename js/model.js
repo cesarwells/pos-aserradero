@@ -1,7 +1,7 @@
 // Reglas del negocio: nombres, pulgadas, deudas, caja e informe.
 import * as DB from './db.js';
 
-export const VERSION = '44';
+export const VERSION = '45';
 export const LARGOS = ['3,20', '4,10', '5,10'];
 export const TIPOS = { tabla: 'Tabla', tapa: 'Tapa', palo: 'Palo' };
 export const TIPOS_PL = { tabla: 'tablas', tapa: 'tapas', palo: 'palos' };
@@ -190,7 +190,10 @@ export function datosDia(dia) {
   const contado = caja && caja.cerrada ? Number(caja.conteo) || 0 : null;
   const diferencia = contado == null ? null : contado - esperado;
   const diferenciaDia = ajuste + (diferencia || 0);
-  return { dia, ventas, abonos, salidas, caja, senas, senaEf, senaOtros, porPago, total, abonoEf, abonoOtros, totalSalidas, sencillo, esperado, contado, diferencia, cierres, ajuste, ajusteApertura, diferenciaDia, devPrestamos, devEf, ingresos, totalIngresos };
+  // Plata que entró por cada medio (ventas + pagos de fiado + abonos de pedidos)
+  const medio = k => porPago[k] + abonos.filter(a => a.medio === k).reduce((t, a) => t + a.monto, 0) + senas.filter(x => x.medio === k).reduce((t, x) => t + x.monto, 0);
+  const recibido = { transferencia: medio('transferencia'), tarjeta: medio('tarjeta') };
+  return { recibido, dia, ventas, abonos, salidas, caja, senas, senaEf, senaOtros, porPago, total, abonoEf, abonoOtros, totalSalidas, sencillo, esperado, contado, diferencia, cierres, ajuste, ajusteApertura, diferenciaDia, devPrestamos, devEf, ingresos, totalIngresos };
 }
 
 // Agrupa líneas de venta: por largo (madera) y otros

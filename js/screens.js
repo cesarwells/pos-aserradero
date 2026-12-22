@@ -5,7 +5,7 @@ import { state, SCREENS, ACT, esc, val, num, me, can, segDeudas, toast, done, op
 import { clienteForm, elegirCliente, descuentoSheet } from './app.js';
 import { AVISOS, correoCierre } from './notify.js';
 import { prestarSheet } from './prestamos.js';
-import { egresoSheet } from './finanzas.js';
+import { egresoSheet, deberiaHaberCard } from './finanzas.js';
 
 const usuarioNombre = id => DB.get('usuarios', id)?.nombre || (DB.all('usuarios', true).find(u => u.id === id)?.nombre) || '¿?';
 const telWa = t => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 9 && d[0] === '9') d = '56' + d; if (d.length === 8) d = '569' + d; return d; };
@@ -217,6 +217,7 @@ SCREENS.caja = () => {
         ${d.contado != null ? `<tr><td>${d.cierres.length && d.cierres[d.cierres.length - 1].seLleva ? 'Quedó en caja (contado)' : 'Se contó'}</td><td class="n">${M.fmt$(d.contado)}</td></tr>` : ''}
       </tbody></table>
     </div>
+    ${deberiaHaberCard(d, true)}
     <div class="card">
       <h2>🧾 Vendido hoy</h2>
       <div class="huge" style="margin:2px 0 10px">${M.fmt$(d.total)}</div>
