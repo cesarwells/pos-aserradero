@@ -23,7 +23,8 @@ const listaPedidosPorPagar = (lista, conNombre) => `<ul class="list">${lista.map
 SCREENS.fiados = () => {
   const q = (state.fBuscar || '').toLowerCase();
   // Lo que debe cada cliente = fiado + lo que falta pagar de sus pedidos
-  const cs = DB.all('clientes').map(c => { const d = deudaVista(c.id); const ped = M.faltaPedidos(c.id); return { c, d, ped, tot: Math.max(0, d.deuda) + ped }; });
+  const ocultos = DB.all('clientes').filter(c => c.oculto);
+  const cs = DB.all('clientes').filter(c => !c.oculto).map(c => { const d = deudaVista(c.id); const ped = M.faltaPedidos(c.id); return { c, d, ped, tot: Math.max(0, d.deuda) + ped }; });
   const filt = cs.filter(x => !q || x.c.nombre.toLowerCase().includes(q) || (x.c.telefono || '').includes(q));
   const deben = filt.filter(x => x.tot > 0).sort((a, b) => b.tot - a.tot);
   const aldia = filt.filter(x => x.tot <= 0).sort((a, b) => a.c.nombre.localeCompare(b.c.nombre));
@@ -41,6 +42,7 @@ SCREENS.fiados = () => {
     <div class="row mb"><input id="fBuscar" placeholder="Buscar cliente" value="${esc(state.fBuscar || '')}" autocomplete="off"><button class="btn primary" data-act="nuevoCliente" style="flex:none">＋ Nuevo</button></div>`;
   html += `<div class="card"><h2>Deben</h2><ul class="list">${deben.length ? deben.map(x => `<li class="tap" data-act="go" data-to="cliente" data-id="${x.c.id}"><div class="grow"><b>${esc(x.c.nombre)}</b><div class="muted small">${[esc(x.c.telefono), x.ped ? (x.d.deuda > 0 ? `fiado ${M.fmt$(x.d.deuda)} · pedido ${M.fmt$(x.ped)}` : `pedido por pagar`) : '', x.d.pendiente ? `<span class="warn">avisó pago ${M.fmt$(x.d.pendiente)}</span>` : ''].filter(Boolean).join(' · ')}</div></div><b class="warn" style="font-size:1.15rem">${M.fmt$(x.tot)}</b><span class="muted">›</span></li>`).join('') : '<li class="muted">Nadie debe</li>'}</ul></div>`;
   if (aldia.length) html += `<div class="card"><h2>Al día</h2><ul class="list">${aldia.map(x => `<li class="tap" data-act="go" data-to="cliente" data-id="${x.c.id}"><div class="grow"><b>${esc(x.c.nombre)}</b><div class="muted small">${esc(x.c.telefono)}</div></div><span class="pill ok">Al día</span><span class="muted">›</span></li>`).join('')}</ul></div>`;
+  if (ocultos.length && can('admin')) html += `<details class="card"><summary style="cursor:pointer;font-weight:600">Clientes borrados (${ocultos.length})</summary><ul class="list mt">${ocultos.map(c => `<li><div class="grow"><b>${esc(c.nombre)}</b><div class="muted small">borrado ${c.ocultoTs ? new Date(c.ocultoTs).toLocaleDateString('es-CL') : ''}</div></div><button class="btn sm" data-act="recuperarCliente" data-id="${c.id}">Recuperar</button></li>`).join('')}</ul></details>`;
   return {
     title: 'Fiados', html,
     mount: app => {
@@ -95,10 +97,17 @@ SCREENS.cliente = ({ id }) => {
     <div class="card"><h2>Movimientos</h2><ul class="list">${mov.length ? mov.map(m => m.tipo === 'v'
       ? `<li><div class="grow"><b>${M.esDev(m.v) ? 'Devolvió' : 'Llevó fiado'} ${M.numVenta(m.v)}</b> <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${esc(usuarioNombre(m.v.userId))}</span><div class="small">${m.v.items.map(it => esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })) + (it.kind === 'madera' ? ` (${it.largo} m)` : '')).join(', ')}</div></div>${m.v.pagos ? `<div class="small muted">Compra de ${M.fmt$(m.v.total)} · ${M.pagoTexto(m.v, false)}</div>` : ''}<b class="${M.montoPago(m.v, 'fiado') < 0 ? 'ok' : 'warn'}">${M.montoPago(m.v, 'fiado') < 0 ? '' : '+'}${M.fmt$(M.montoPago(m.v, 'fiado'))}</b></li>`
       : `<li><div class="grow"><b>Pagó</b> ${m.a.estado === 'pendiente' && can('pagos') ? '<span class="pill warn">por confirmar</span>' : m.a.estado === 'rechazado' ? '<span class="pill bad">rechazado</span>' : ''} <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${M.PAGOS[m.a.medio]?.nombre || ''} · ${esc(usuarioNombre(m.a.userId))}</span>${m.a.nota ? `<div class="small muted">${esc(m.a.nota)}</div>` : ''}</div><b class="ok" style="${m.a.estado === 'rechazado' ? 'text-decoration:line-through;opacity:.5' : ''}">−${M.fmt$(m.a.monto)}</b>${can('admin') ? `<button class="btn sm danger" data-act="borrarAbono" data-id="${m.a.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">Sin movimientos.</li>'}</ul></div>
-    ${can('admin') && !mov.length && !DB.all('pedidos').some(p => p.clienteId === id) ? `<button class="btn danger block" data-act="borrarCliente" data-id="${c.id}">Borrar cliente</button>` : ''}`;
+    ${can('admin') ? `<button class="btn danger block" data-act="borrarCliente" data-id="${c.id}">Borrar cliente</button>` : ''}`;
   return { title: 'Cliente', html };
 };
-ACT.borrarCliente = d => confirmSheet('¿Borrar cliente?', 'No tiene movimientos.', 'Borrar', () => { DB.remove('clientes', d.id); go('fiados', {}, false); }, true);
+// Borrar = ocultarlo de Fiados (sus ventas, pagos y pedidos quedan igual en caja e informes).
+// Se puede recuperar desde "Clientes borrados".
+ACT.borrarCliente = d => {
+  const c = DB.get('clientes', d.id);
+  const debe = Math.max(0, M.deudaCliente(c.id).deuda) + M.faltaPedidos(c.id);
+  confirmSheet(`¿Borrar a ${esc(c.nombre)}?`, `${debe ? `<b class="bad">Todavía debe ${M.fmt$(debe)}.</b> Si lo borras, esa deuda deja de contarse en "Total que nos deben".<br><br>` : ''}Sus ventas y pagos ya hechos no cambian. Si te equivocas, lo puedes recuperar abajo en Fiados, en "Clientes borrados".`, 'Borrar', () => { DB.put('clientes', { ...c, oculto: true, ocultoTs: Date.now(), ocultoPor: state.user }); go('fiados', {}, false); toast('Cliente borrado'); }, true);
+};
+ACT.recuperarCliente = d => { const c = DB.get('clientes', d.id); DB.put('clientes', { ...c, oculto: false }); render(); toast('Cliente recuperado'); };
 ACT.borrarAbono = d => confirmSheet('¿Borrar este pago?', 'La deuda volverá a subir por este monto.', 'Borrar', () => { DB.remove('abonos', d.id); render(); }, true);
 
 ACT.abono = d => {
@@ -549,3 +558,21 @@ SCREENS.mas = () => {
   return { title: 'Más opciones', html };
 };
 ACT.toggleAcabando2 = d => { const p = DB.get('productos', d.id); DB.put('productos', { ...p, acabando: false }); render(); };
+
+// Clientes (desde Configuración): la misma lista que usa Fiados, con todos, deban o no
+SCREENS.clientes = () => {
+  if (!can('admin')) return { title: 'Clientes', html: '' };
+  const q = (state.clBuscar || '').toLowerCase();
+  const todos = DB.all('clientes').sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const act = todos.filter(c => !c.oculto && (!q || c.nombre.toLowerCase().includes(q) || (c.telefono || '').includes(q)));
+  const ocultos = todos.filter(c => c.oculto);
+  const html = `
+    <div class="row mb"><input id="clBuscar" placeholder="Buscar cliente" value="${esc(state.clBuscar || '')}" autocomplete="off"><button class="btn primary" data-act="nuevoCliente" style="flex:none">＋ Nuevo</button></div>
+    <p class="muted small" style="margin:0 4px 10px">Es la misma lista de Fiados: lo que cambies aquí se ve allá.</p>
+    <div class="card"><ul class="list">${act.length ? act.map(c => { const tot = Math.max(0, M.deudaCliente(c.id).deuda) + M.faltaPedidos(c.id); return `<li class="tap" data-act="go" data-to="cliente" data-id="${c.id}"><div class="grow"><b>${esc(c.nombre)}</b><div class="muted small">${esc(c.telefono || 'sin teléfono')}${c.direccion ? ' · ' + esc(c.direccion) : ''}</div></div>${tot > 0 ? `<span class="pill warn">debe ${M.fmt$(tot)}</span>` : ''}<button class="btn sm" data-act="editarCliente" data-id="${c.id}">Editar</button></li>`; }).join('') : '<li class="muted">No hay clientes.</li>'}</ul></div>
+    ${ocultos.length ? `<details class="card"><summary style="cursor:pointer;font-weight:600">Clientes borrados (${ocultos.length})</summary><ul class="list mt">${ocultos.map(c => `<li><div class="grow"><b>${esc(c.nombre)}</b></div><button class="btn sm" data-act="recuperarCliente" data-id="${c.id}">Recuperar</button></li>`).join('')}</ul></details>` : ''}`;
+  return {
+    title: 'Clientes', html,
+    mount: app => { const i = app.querySelector('#clBuscar'); i.addEventListener('input', () => { state.clBuscar = i.value; const p = i.selectionStart; render(); const j = document.getElementById('clBuscar'); j.focus(); j.setSelectionRange(p, p); }); },
+  };
+};

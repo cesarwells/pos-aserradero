@@ -851,7 +851,7 @@ export function elegirCliente(onPick, titulo = '¿A quién se le fía?', confirm
   state._pickConfirm = confirmar;
   const lista = () => {
     const q = (val('cBuscar') || '').toLowerCase();
-    const cs = DB.all('clientes').filter(c => !q || c.nombre.toLowerCase().includes(q) || (c.telefono || '').includes(q)).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    const cs = DB.all('clientes').filter(c => !c.oculto).filter(c => !q || c.nombre.toLowerCase().includes(q) || (c.telefono || '').includes(q)).sort((a, b) => a.nombre.localeCompare(b.nombre));
     return cs.length ? cs.slice(0, 50).map(c => { const dd = M.deudaCliente(c.id); return `<li class="tap" data-act="pickCliente" data-id="${c.id}"><div class="grow"><b>${esc(c.nombre)}</b><div class="muted small">${esc(c.telefono)}</div></div>${dd.deuda > 0 ? `<span class="pill warn">Debe ${M.fmt$(dd.deuda)}</span>` : ''}</li>`; }).join('') : '<li class="muted">No hay clientes con ese nombre.</li>';
   };
   openSheet(titulo, `
