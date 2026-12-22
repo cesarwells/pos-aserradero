@@ -105,11 +105,16 @@ ACT.borrarAbono = d => confirmSheet('¿Borrar este pago?', 'La deuda volverá a 
 ACT.abono = d => {
   const c = DB.get('clientes', d.id);
   const deuda = Math.max(0, deudaVista(c.id).deuda);
+  const peds = pedidosPorPagar(c.id);
   const admin = can('pagos');
+  // A qué se abona: al fiado o a un pedido (si debe por pedidos)
+  const destinos = [...(deuda || !peds.length ? [{ k: 'fiado', n: 'Fiado', falta: deuda }] : []), ...peds.map(x => ({ k: x.p.id, n: 'Pedido del ' + new Date(x.p.ts).toLocaleDateString('es-CL'), falta: x.falta }))];
+  const totalDebe = destinos.reduce((t, x) => t + x.falta, 0);
   openSheet('Registrar pago', `
-    <p style="margin-top:0"><b>${esc(c.nombre)}</b> debe <b class="warn">${M.fmt$(deuda)}</b></p>
+    <p style="margin-top:0"><b>${esc(c.nombre)}</b> debe <b class="warn">${M.fmt$(totalDebe)}</b></p>
+    ${destinos.length > 1 ? `<label>¿A qué abona?</label><div class="chips" id="abDest">${destinos.map((x, i) => `<button class="${i === 0 ? 'on' : ''}" data-act="abDest" data-v="${x.k}" data-falta="${x.falta}" style="padding:12px 14px">${esc(x.n)} · ${M.fmt$(x.falta)}</button>`).join('')}</div>` : ''}
     <label>¿Cuánto pagó?</label>${moneyInput('abMonto', '')}
-    ${deuda ? `<button class="btn sm mt" data-act="abTodo" data-v="${deuda}">Pagó todo (${M.fmt$(deuda)})</button>` : ''}
+    <button class="btn sm mt ${destinos[0].falta ? '' : 'hidden'}" id="abTodoBtn" data-act="abTodo" data-v="${destinos[0].falta}">Pagó todo (${M.fmt$(destinos[0].falta)})</button>
     <label>¿Cómo pagó?</label>
     <div class="chips" id="abMedio">${['efectivo', 'transferencia', 'tarjeta'].map((k, i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${k}" style="padding:12px 16px">${M.PAGOS[k].icon} ${M.PAGOS[k].nombre}</button>`).join('')}</div>
     <label>Nota <small>(opcional)</small></label><input id="abNota">
@@ -119,12 +124,27 @@ ACT.abono = d => {
       const monto = num('abMonto');
       if (!(monto > 0)) return toast('Escribe el monto');
       const medio = el.querySelector('#abMedio .on').dataset.v;
+      const dest = el.querySelector('#abDest .on')?.dataset.v || destinos[0].k;
+      if (dest !== 'fiado') {
+        const p = DB.get('pedidos', dest);
+        const falta = destinos.find(x => x.k === dest).falta;
+        if (monto > falta) return toast('Es más de lo que falta del pedido');
+        DB.put('pedidos', { ...p, senas: [...(p.senas || []), { ts: Date.now(), dia: M.hoy(), monto, medio, userId: state.user, nota: val('abNota') }] });
+        AVISOS.sena(p, monto, medio);
+        closeSheet(); render();
+        return done('Abono al pedido guardado', `${c.nombre} · ${M.fmt$(monto)}`);
+      }
       const ab = DB.put('abonos', { ts: Date.now(), dia: M.hoy(), clienteId: c.id, monto, medio, nota: val('abNota'), userId: state.user, estado: admin ? 'confirmado' : 'pendiente', ...(admin ? { confirmadoPor: state.user, confirmadoTs: Date.now() } : {}) });
       AVISOS.abono(ab);
       closeSheet(); render();
       done('Pago guardado', `${c.nombre} · ${M.fmt$(monto)}`);
     }),
   });
+};
+ACT.abDest = (d, el) => {
+  ACT.chip(d, el);
+  const b = document.getElementById('abTodoBtn'), f = Number(d.falta) || 0;
+  b.dataset.v = f; b.textContent = `Pagó todo (${M.fmt$(f)})`; b.classList.toggle('hidden', !f);
 };
 ACT.abTodo = d => { const i = document.getElementById('abMonto'); i.value = Number(d.v).toLocaleString('es-CL'); };
 ACT.chip = (d, el) => { el.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('on')); el.classList.add('on'); };
