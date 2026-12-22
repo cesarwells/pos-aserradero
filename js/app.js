@@ -791,6 +791,14 @@ ACT.pagar = d => {
   }
   guardarVenta(d.m);
 };
+// Fecha de la venta: hoy, o el día elegido al fiar (queda a mediodía de ese día y se marca)
+function fechaVenta() {
+  const f = state._fechaVenta;
+  state._fechaVenta = null;
+  if (!f || f === M.hoy()) return { ts: Date.now(), dia: M.hoy() };
+  const [y, m, d] = f.split('-').map(Number);
+  return { ts: new Date(y, m - 1, d, 12, 0).getTime(), dia: f, otraFecha: true, anotadaTs: Date.now() };
+}
 function guardarVenta(pago, clienteId = null, pagos = null) {
   const neto = state.cart.reduce((s, l) => s + l.total, 0);
   const iva = state.conIva ? Math.round(neto * 0.19) : 0;
@@ -805,7 +813,7 @@ function guardarVenta(pago, clienteId = null, pagos = null) {
     const ks = Object.keys(pagos);
     if (ks.length <= 1) { pago = ks[0] || 'efectivo'; pagos = null; } // un solo medio: venta normal
   }
-  const v = DB.put('ventas', { ...(pagos ? { pagos } : {}), ts: Date.now(), dia: M.hoy(), userId: state.user, items: state.cart, total, bruto, neto, iva, descuento, sena, pago, ...(state._recibido ? { recibido: state._recibido, vuelto: state._recibido - (pagos ? pagos.efectivo || 0 : total) } : {}), clienteId: pago === 'fiado' || (pagos && pagos.fiado) || pe ? clienteId : null, pedidoId: pe ? pe.id : null });
+  const v = DB.put('ventas', { ...(pagos ? { pagos } : {}), ...fechaVenta(), userId: state.user, items: state.cart, total, bruto, neto, iva, descuento, sena, pago, ...(state._recibido ? { recibido: state._recibido, vuelto: state._recibido - (pagos ? pagos.efectivo || 0 : total) } : {}), clienteId: pago === 'fiado' || (pagos && pagos.fiado) || pe ? clienteId : null, pedidoId: pe ? pe.id : null });
   if (pe) DB.put('pedidos', { ...pe, estado: 'entregado', entregadoTs: Date.now(), entregadoPor: state.user, ventaId: v.id });
   if (M.montoPago(v, 'fiado')) AVISOS.fiado(v);
   if (pe) AVISOS.pedidoEntregado(pe, v);
@@ -844,7 +852,25 @@ ACT.pickCliente = d => {
   const fn = state._onPick;
   const total = state.cart.reduce((s, l) => s + l.total, 0);
   if (state.cart.length && state._pickConfirm) {
-    confirmSheet('Confirmar fiado', `¿Fiar <b>${M.fmt$(total)}</b> a <b>${esc(c.nombre)}</b>?`, 'Sí, fiar', () => fn(c.id));
+    // Fiado: se puede elegir la fecha (si se olvidó anotar uno de otro día). Por defecto, hoy.
+    const hoy = M.hoy();
+    openSheet('Confirmar fiado', `
+      <p style="margin-top:0;font-size:1.1rem">¿Fiar <b>${M.fmt$(total)}</b> a <b>${esc(c.nombre)}</b>?</p>
+      <label>Fecha del fiado <small>(cámbiala si fue otro día)</small></label>
+      <input id="fiFecha" type="date" value="${hoy}" max="${hoy}">
+      <div class="small muted" id="fiNota" style="margin-top:6px"></div>
+      <button class="btn primary block mt" id="fiOk" style="min-height:60px">Sí, fiar</button>`, {
+      mount: el => {
+        const f = el.querySelector('#fiFecha');
+        f.addEventListener('change', () => { el.querySelector('#fiNota').textContent = f.value && f.value !== hoy ? `Quedará anotado el ${M.fechaLarga(f.value).toLowerCase()}, no en las ventas de hoy.` : ''; });
+        el.querySelector('#fiOk').addEventListener('click', () => {
+          const dia = f.value || hoy;
+          if (dia > hoy) return toast('La fecha no puede ser después de hoy');
+          state._fechaVenta = dia !== hoy ? dia : null;
+          fn(c.id);
+        });
+      },
+    });
   } else fn(c.id);
 };
 ACT.nuevoClienteFiado = () => clienteForm(null, c => state._onPick(c.id));

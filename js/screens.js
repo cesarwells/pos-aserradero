@@ -347,7 +347,7 @@ SCREENS.ventas = () => {
     ${can('editarVentas') || can('historial') ? '<p class="muted small" style="margin:0 0 8px">Toca una venta para cambiar el pago, los precios, hacer una devolución o borrarla.</p>' : ''}
     <div class="card"><ul class="list">${vs.length ? vs.map(v => {
       const c = v.clienteId ? DB.get('clientes', v.clienteId) : null;
-      const pills = (v.anulada ? `<span class="pill bad">borrada por ${esc(usuarioNombre(v.anuladaPor))}</span>` : '') + (M.esDev(v) ? '<span class="pill warn">devolución</span>' : '') + (admin && (v.cambios || []).length ? '<span class="pill">con cambios</span>' : '');
+      const pills = (v.anulada ? `<span class="pill bad">borrada por ${esc(usuarioNombre(v.anuladaPor))}</span>` : '') + (M.esDev(v) ? '<span class="pill warn">devolución</span>' : '') + (v.otraFecha ? '<span class="pill">anotada después</span>' : '') + (admin && (v.cambios || []).length ? '<span class="pill">con cambios</span>' : '');
       return `<li class="tap" data-act="verVenta" data-id="${v.id}" style="${v.anulada ? 'opacity:.5' : ''}"><div class="grow"><div><b>${M.hora(v.ts)}</b> · ${esc(usuarioNombre(v.userId))} ${pills}</div><div class="small">${v.items.map(it => (M.esDev(v) ? '' : '') + esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })) + (it.kind === 'madera' ? ` (${it.largo})` : '')).join(', ')}</div><div class="small muted">${M.pagoTexto(v)}${c ? ' · ' + esc(c.nombre) : ''}</div></div><b style="${v.anulada ? 'text-decoration:line-through' : ''}">${M.fmt$(v.total)}</b></li>`;
     }).join('') : '<li class="muted">No hay ventas.</li>'}</ul></div>`;
   return {

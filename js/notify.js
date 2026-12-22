@@ -115,7 +115,7 @@ export const AVISOS = {
   },
   fiado(v) {
     const f = M.montoPago(v, 'fiado');
-    avisar(`Fiado: ${cli(v.clienteId)} ${M.fmt$(f)}`, [`Se le fió a ${cli(v.clienteId)} por ${M.fmt$(f)}.`, f !== v.total ? `Compra de ${M.fmt$(v.total)}: ${M.pagoTexto(v, false)}.` : '', '', ...lineasItems(v.items), '', `Ahora debe en total: ${M.fmt$(Math.max(0, M.deudaCliente(v.clienteId).deuda))}`]);
+    avisar(`Fiado: ${cli(v.clienteId)} ${M.fmt$(f)}`, [`Se le fió a ${cli(v.clienteId)} por ${M.fmt$(f)}.`, ...(v.otraFecha ? [`Fecha del fiado: ${M.fechaLarga(v.dia)} (anotado hoy).`] : []), f !== v.total ? `Compra de ${M.fmt$(v.total)}: ${M.pagoTexto(v, false)}.` : '', '', ...lineasItems(v.items), '', `Ahora debe en total: ${M.fmt$(Math.max(0, M.deudaCliente(v.clienteId).deuda))}`]);
   },
   pedido(p) {
     const total = p.items.reduce((s, l) => s + l.total, 0);
