@@ -292,3 +292,12 @@ details.card > summary::-webkit-details-marker { display: none; }
 .tabs button { font-size: .88rem; }
 .movgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px; }
 .movgrid .btn { min-height: 58px; }
+
+/* Caja arriba (reemplaza la pestaña de abajo) */
+.cajachip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.25); white-space: nowrap; }
+.cajachip.on { background: var(--saw); color: var(--char); }
+.cajachip .cc { display: flex; flex-direction: column; line-height: 1.05; text-align: left; }
+.cajachip small { font-size: .68rem; opacity: .85; }
+.cajachip b { font: 700 1.05rem var(--cond); }
+.cajachip .nube .i { width: 18px; height: 18px; }
+.tabs button { font-size: .95rem; }

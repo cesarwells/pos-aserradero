@@ -124,16 +124,19 @@ state.user = localStorage.getItem(LS_USER);
 if (state.user && !DB.get('usuarios', state.user)) state.user = null;
 
 // ---------- Render general ----------
-function syncLabel() {
+// Arriba a la derecha: botón de Caja con lo vendido hoy y el estado de la nube
+function cajaChip() {
   const s = DB.syncState;
-  if (!s.enabled) return '';
-  const pend = DB.pendingCount();
-  if (!navigator.onLine) return `<span class="sync" title="Sin internet">📴 Sin internet${pend ? ' · ' + pend + ' por subir' : ''}</span>`;
-  if (s.error) return `<span class="sync" title="${esc(s.error)}">⚠️ Sin conexión</span>`;
-  if (pend) return '<span class="sync">⏳ Subiendo…</span>';
-  return '<span class="sync">☁️ Al día</span>';
+  let nube = '';
+  if (s.enabled) {
+    const pend = DB.pendingCount();
+    nube = !navigator.onLine ? '<span class="nube bad" title="Sin internet">📴</span>' : s.error ? `<span class="nube bad" title="${esc(s.error)}">⚠️</span>` : pend ? '<span class="nube" title="Subiendo">⏳</span>' : '<span class="nube" title="Al día">☁️</span>';
+  }
+  const hoy = M.hoy(), caja = DB.get('cajas', hoy);
+  const vend = DB.all('ventas').filter(v => v.dia === hoy && !v.anulada).reduce((a, v) => a + v.total, 0);
+  const estado = !caja ? 'Abrir caja' : caja.cerrada ? 'Caja cerrada' : 'Caja';
+  return `<button class="cajachip ${state.screen === 'caja' || state.screen === 'cierre' ? 'on' : ''}" data-act="tab" data-to="caja" aria-label="Caja">${nube}<span class="cc"><small>${estado}</small><b>${M.fmt$(vend)}</b></span></button>`;
 }
-
 function tabs() {
   const pendientes = can('pagos') ? DB.all('abonos').filter(a => a.estado === 'pendiente').length : 0;
   const t = [
@@ -141,7 +144,6 @@ function tabs() {
     ['pedidos', '📋', 'Pedidos', DB.all('pedidos').filter(p => (p.estado === 'pendiente' || p.estado === 'listo') && p.entrega && p.entrega <= M.hoy()).length],
     ['dia', '$', 'Ventas', 0, 'centro'],
     ['fiados', '📒', 'Fiados', pendientes],
-    ['caja', '💰', 'Caja'],
     ['mas', '☰', 'Más'],
   ];
   const root = { dia: 'dia', vender: 'vender', pedidos: 'pedidos', pedido: 'pedidos', fiados: 'fiados', cliente: 'fiados', caja: 'caja', cierre: 'caja' }[state.screen] || 'mas';
@@ -160,7 +162,7 @@ function renderApp() {
     <header class="topbar">
       ${isRoot ? '' : '<button class="back" data-act="back" aria-label="Volver">‹</button>'}
       <h1>${out.title || ''}</h1>
-      ${syncLabel()}
+      ${cajaChip()}
       <button class="who" data-act="go" data-to="mas">${avatar(u)}<span>${esc(u.nombre.split(' ')[0])}</span></button>
     </header>
     <main class="main">${out.html || ''}</main>
