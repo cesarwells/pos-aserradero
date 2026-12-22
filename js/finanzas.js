@@ -17,12 +17,26 @@ import { totales as totalesCub } from './cubicacion.js';
 // Cuánta plata debería haber por cada medio (mismo cálculo que la caja)
 export function deberiaHaberCard(d, sinEfectivo = false) {
   const ef = d.caja ? (d.caja.cerrada ? d.contado : d.esperado) : null;
+  const cli = id => DB.get('clientes', id)?.nombre || '';
+  // Cada pago recibido por un medio: ventas, pagos de fiado y abonos de pedidos
+  const lista = k => [
+    ...d.ventas.filter(v => !v.anulada).map(v => ({ ts: v.ts, que: (M.esDev(v) ? 'Devolución ' : 'Venta ') + M.numVenta(v), quien: cli(v.clienteId), monto: M.montoPago(v, k) })).filter(x => x.monto),
+    ...d.abonos.filter(a => a.medio === k).map(a => ({ ts: a.ts, que: 'Pago de fiado', quien: cli(a.clienteId), monto: a.monto })),
+    ...d.senas.filter(x => x.medio === k).map(x => ({ ts: x.ts, que: 'Abono pedido' + (x.pedido.num ? ' #' + x.pedido.num : ''), quien: cli(x.pedido.clienteId), monto: x.monto })),
+  ].sort((a, b) => a.ts - b.ts);
+  const L = { efectivo: lista('efectivo'), transferencia: lista('transferencia'), tarjeta: lista('tarjeta'), fiado: lista('fiado') };
+  const n = k => `<span class="muted small">(${L[k].length})</span>`;
+  const det = (k, titulo) => L[k].length ? `<details class="mt"><summary style="cursor:pointer;font-weight:600">${M.PAGOS[k].icon} Ver ${titulo} (${L[k].length})</summary><ul class="list">${L[k].map(x => `<li><div class="grow"><b>${M.hora(x.ts)}</b> · ${esc(x.que)}${x.quien ? `<div class="muted small">${esc(x.quien)}</div>` : ''}</div><b>${M.fmt$(x.monto)}</b></li>`).join('')}</ul></details>` : '';
   return `<div class="card"><h2>💰 ${sinEfectivo ? 'Plata fuera de la caja' : 'Cuánto debería haber'}</h2><table class="t"><tbody>
     ${sinEfectivo ? '' : `<tr><td>${M.PAGOS.efectivo.icon} <b>Efectivo en caja</b>${d.caja && d.caja.cerrada ? ' <span class="muted small">(al cerrar)</span>' : ''}</td><td class="n"><b class="ok">${ef == null ? 'caja sin abrir' : M.fmt$(ef)}</b></td></tr>`}
-    <tr><td>${M.PAGOS.transferencia.icon} <b>Transferencias</b> <span class="muted small">(en la cuenta)</span></td><td class="n"><b>${M.fmt$(d.recibido.transferencia)}</b></td></tr>
-    <tr><td>${M.PAGOS.tarjeta.icon} <b>Tarjeta</b> <span class="muted small">(en la máquina)</span></td><td class="n"><b>${M.fmt$(d.recibido.tarjeta)}</b></td></tr>
-    <tr><td>${M.PAGOS.fiado.icon} Fiado <span class="muted small">(no entró plata)</span></td><td class="n warn">${M.fmt$(d.porPago.fiado)}</td></tr>
-  </tbody></table><p class="small muted" style="margin:8px 0 0">Transferencias y tarjeta incluyen ventas, pagos de fiado y abonos de pedidos.</p></div>`;
+    <tr><td>${M.PAGOS.transferencia.icon} <b>Transferencias</b> ${n('transferencia')}</td><td class="n"><b>${M.fmt$(d.recibido.transferencia)}</b></td></tr>
+    <tr><td>${M.PAGOS.tarjeta.icon} <b>Tarjeta</b> ${n('tarjeta')}</td><td class="n"><b>${M.fmt$(d.recibido.tarjeta)}</b></td></tr>
+    <tr><td>${M.PAGOS.fiado.icon} Fiado ${n('fiado')} <span class="muted small">no entró plata</span></td><td class="n warn">${M.fmt$(d.porPago.fiado)}</td></tr>
+  </tbody></table>
+  ${det('transferencia', 'transferencias')}
+  ${det('tarjeta', 'pagos con tarjeta')}
+  ${sinEfectivo ? '' : det('efectivo', 'pagos en efectivo')}
+  <p class="small muted" style="margin:8px 0 0">Incluye ventas, pagos de fiado y abonos de pedidos. Entre paréntesis: cuántas fueron.</p></div>`;
 }
 
 const usuarioNombre = id => DB.get('usuarios', id)?.nombre || '';
