@@ -299,8 +299,8 @@ SCREENS.dia = () => {
   const html = `
     ${nav}
     <div class="kpis">
-      <div class="kpi"><div class="l">Vendido</div><div class="v">${M.fmt$(d.total)}</div><div class="small muted">${M.nVentas(d.ventas)} ventas</div></div>
-      <div class="kpi"><div class="l">Entró / salió</div><div class="small">Entró <b class="ok">${M.fmt$(entro)}</b></div><div class="small">Salió <b class="bad">${M.fmt$(salio)}</b></div>${d.caja ? `<div class="small muted">Caja: ${M.fmt$(d.esperado)}</div>` : ''}</div>
+      <div class="kpi"><div class="l">Vendido ${dia === hoy ? 'hoy' : ''}</div><div class="v">${M.fmt$(d.total)}</div><div class="small muted">${M.nVentas(d.ventas)} ventas</div></div>
+      <div class="kpi"><div class="l">Efectivo en caja</div><div class="v ok">${d.caja ? M.fmt$(d.caja.cerrada ? d.contado : d.esperado) : '—'}</div><div class="small">Entró <b class="ok">${M.fmt$(entro)}</b> · salió <b class="bad">${M.fmt$(salio)}</b></div></div>
     </div>
     ${dia === hoy ? `<div class="movgrid">
       <button class="btn ok" data-act="ingreso">＋ Ingreso</button>
