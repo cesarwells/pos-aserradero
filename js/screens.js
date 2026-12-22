@@ -1,7 +1,7 @@
 // Pantallas: fiados, caja del día, cierre con informe, ventas del día y menú.
 import * as DB from './db.js';
 import * as M from './model.js';
-import { state, SCREENS, ACT, esc, val, num, me, can, toast, done, openSheet, closeSheet, go, render, moneyInput, avatar, confirmSheet, copy } from './ui.js';
+import { state, SCREENS, ACT, esc, val, num, me, can, segDeudas, toast, done, openSheet, closeSheet, go, render, moneyInput, avatar, confirmSheet, copy } from './ui.js';
 import { clienteForm, elegirCliente, descuentoSheet } from './app.js';
 import { AVISOS, correoCierre } from './notify.js';
 import { prestarSheet } from './prestamos.js';
@@ -29,7 +29,7 @@ SCREENS.fiados = () => {
   const aldia = filt.filter(x => x.tot <= 0).sort((a, b) => a.c.nombre.localeCompare(b.c.nombre));
   const total = cs.reduce((s, x) => s + x.tot, 0);
   const pend = DB.all('abonos').filter(a => a.estado === 'pendiente').sort((a, b) => a.ts - b.ts);
-  let html = '';
+  let html = segDeudas('fiados');
   if (pend.length && can('pagos')) {
     html += `<div class="card" style="border:3px solid #bbdefb"><h2>🔔 Pagos por confirmar</h2><p class="muted small" style="margin-top:0">Un vendedor avisó que estos clientes pagaron.</p><ul class="list">${pend.map(a => {
       const c = DB.get('clientes', a.clienteId);

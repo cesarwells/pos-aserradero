@@ -46,6 +46,8 @@ export function permisoBase(u, what) {
   if (r === 'encargado') return ['editarVentas', 'reportes', 'pagos', 'gastos'].includes(what);
   return what === 'editarVentas' || (what === 'gastos' && !!u.puedeGastos);
 }
+// Fiados y préstamos a trabajadores en el mismo lugar (solo quien ve préstamos ve las pestañas)
+export const segDeudas = actual => can('prestamos') ? `<div class="seg"><button class="${actual === 'fiados' ? 'on' : ''}" data-act="tab" data-to="fiados">Clientes (fiado)</button><button class="${actual === 'prestamos' ? 'on' : ''}" data-act="tab" data-to="prestamos">Trabajadores</button></div>` : '';
 export function can(what) {
   const u = me();
   if (!u) return false;

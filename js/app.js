@@ -146,7 +146,7 @@ function tabs() {
     ['fiados', '📒', 'Fiados', pendientes],
     ['mas', '☰', 'Más'],
   ];
-  const root = { dia: 'dia', vender: 'vender', pedidos: 'pedidos', pedido: 'pedidos', fiados: 'fiados', cliente: 'fiados', caja: 'caja', cierre: 'caja' }[state.screen] || 'mas';
+  const root = { dia: 'dia', vender: 'vender', pedidos: 'pedidos', pedido: 'pedidos', fiados: 'fiados', cliente: 'fiados', prestamos: 'fiados', trabajador: 'fiados', caja: 'caja', cierre: 'caja' }[state.screen] || 'mas';
   return `<nav class="tabs">${t.map(([k, ic, n, b, cl]) => `<button data-act="tab" data-to="${k}" class="${root === k ? 'on' : ''} ${cl || ''}"><span class="ic">${ic}</span>${n}${b ? `<span class="badge">${b}</span>` : ''}</button>`).join('')}</nav>`;
 }
 
@@ -157,7 +157,7 @@ function renderApp() {
   if (!u) { app.innerHTML = iconize(SCREENS.login()); return; }
   const scr = SCREENS[state.screen] || SCREENS.vender;
   const out = scr(state.params) || {};
-  const isRoot = ['vender', 'pedidos', 'dia', 'fiados', 'caja', 'mas'].includes(state.screen);
+  const isRoot = ['vender', 'pedidos', 'dia', 'fiados', 'prestamos', 'caja', 'mas'].includes(state.screen);
   app.innerHTML = iconize(`
     <header class="topbar">
       ${isRoot ? '' : '<button class="back" data-act="back" aria-label="Volver">‹</button>'}

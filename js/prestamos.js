@@ -4,7 +4,7 @@
 // - Lo que no se devuelve en el mes sigue pendiente: la deuda es la suma de todo.
 import * as DB from './db.js';
 import * as M from './model.js';
-import { state, SCREENS, ACT, esc, val, num, can, toast, done, openSheet, closeSheet, go, render, moneyInput, confirmSheet } from './ui.js';
+import { state, SCREENS, ACT, esc, val, num, can, segDeudas, toast, done, openSheet, closeSheet, go, render, moneyInput, confirmSheet } from './ui.js';
 import { AVISOS } from './notify.js';
 
 const nombreT = id => DB.get('trabajadores', id)?.nombre || 'Trabajador';
@@ -107,6 +107,7 @@ SCREENS.prestamos = () => {
   const total = ts.reduce((a, x) => a + Math.max(0, x.d.debe), 0);
   const totMes = ts.reduce((a, x) => a + x.pm, 0), devMes = ts.reduce((a, x) => a + x.dm, 0);
   const html = `
+    ${segDeudas('prestamos')}
     <div class="kpis"><div class="kpi"><div class="l">Nos deben los trabajadores</div><div class="v warn">${M.fmt$(total)}</div></div><div class="kpi"><div class="l">Prestado en el mes</div><div class="v">${M.fmt$(totMes)}</div><div class="small muted">devolvieron ${M.fmt$(devMes)}</div></div></div>
     <div class="btns mb"><button class="btn primary" data-act="prestar" style="flex:1;min-height:60px">💸 Prestar plata</button><button class="btn ok" data-act="devolverPrestamo" style="flex:1;min-height:60px">💵 Anotar devolución</button></div>
     <label>Mes</label><div class="chips mb">${meses.map(m => `<button class="${m === mes ? 'on' : ''}" data-act="prMes" data-v="${m}">${nombreMes(m)}</button>`).join('')}</div>
