@@ -133,9 +133,11 @@ function cajaChip() {
     nube = !navigator.onLine ? '<span class="nube bad" title="Sin internet">📴</span>' : s.error ? `<span class="nube bad" title="${esc(s.error)}">⚠️</span>` : pend ? '<span class="nube" title="Subiendo">⏳</span>' : '<span class="nube" title="Al día">☁️</span>';
   }
   const hoy = M.hoy(), caja = DB.get('cajas', hoy);
-  const vend = DB.all('ventas').filter(v => v.dia === hoy && !v.anulada).reduce((a, v) => a + v.total, 0);
-  const estado = !caja ? 'Abrir caja' : caja.cerrada ? 'Caja cerrada' : 'Caja';
-  return `<button class="cajachip ${state.screen === 'caja' || state.screen === 'cierre' ? 'on' : ''}" data-act="tab" data-to="caja" aria-label="Caja">${nube}<span class="cc"><small>${estado}</small><b>${M.fmt$(vend)}</b></span></button>`;
+  // Lo que debería haber en efectivo ahora (o lo que quedó al cerrar)
+  const d = caja ? M.datosDia(hoy) : null;
+  const estado = !caja ? 'Caja' : caja.cerrada ? '🔒 Cerrada' : 'En caja';
+  const monto = !caja ? 'Abrir' : caja.cerrada ? M.fmt$(d.contado) : M.fmt$(d.esperado);
+  return `<button class="cajachip ${state.screen === 'caja' || state.screen === 'cierre' ? 'on' : ''} ${caja && caja.cerrada ? 'cerrada' : ''}" data-act="tab" data-to="caja" aria-label="Caja">${nube}<span class="cc"><small>${estado}</small><b>${monto}</b></span></button>`;
 }
 function tabs() {
   const pendientes = can('pagos') ? DB.all('abonos').filter(a => a.estado === 'pendiente').length : 0;
