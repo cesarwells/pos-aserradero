@@ -151,6 +151,7 @@ SCREENS.pedido = ({ id }) => {
         ${p.estado === 'pendiente' ? `<button class="btn" data-act="pedidoListo" data-id="${p.id}">✅ Marcar listo</button>` : `<button class="btn" data-act="pedidoPendiente" data-id="${p.id}">↩️ Volver a pendiente</button>`}
         <button class="btn" data-act="agregarSena" data-id="${p.id}">💵 Agregar abono</button>
       </div>
+      <button class="btn block mb" data-act="pedidoYaVendido" data-id="${p.id}">🧾 Ya lo cobré como venta</button>
       <div class="btns mb">
         ${telWa(c?.telefono) ? `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${telWa(c.telefono)}?text=${msgListo}">💬 Avisar al cliente que está listo</a>` : ''}
         ${c?.telefono ? `<a class="btn" href="tel:${esc(c.telefono.replace(/\s/g, ''))}">📞 Llamar</a>` : ''}
@@ -295,6 +296,45 @@ ACT.especial = d => {
         state.cart.push({ ...M.lineaDesdeProducto(prod, q, pr), especial: !prod.id });
         closeSheet(); render(); toast(existe ? 'Esa medida ya estaba en la lista: agregada' : sel('esS') === 'si' ? 'Agregado y guardado en la lista' : 'Agregado');
       });
+    },
+  });
+};
+
+// Pedido que se cobró como una venta normal (no desde el pedido): se liga a esa venta,
+// sin sumar plata ni madera otra vez. Si el pedido tenía abonos, se descuentan de la venta.
+const parecido = (p, v) => { const k = l => l.productoId || (l.nombre || '') + (l.grosor || '') + 'x' + (l.ancho || '') + (l.largo || ''); const a = new Set(p.items.map(k)); return v.items.some(l => a.has(k(l))); };
+ACT.pedidoYaVendido = d => {
+  const p = DB.get('pedidos', d.id);
+  const desde = M.hoy(new Date(Date.now() - 14 * 864e5));
+  const vs = DB.all('ventas').filter(v => !v.anulada && !v.pedidoId && !M.esDev(v) && v.dia >= desde && v.ts >= (p.ts || 0) - 864e5)
+    .sort((a, b) => (parecido(p, b) - parecido(p, a)) || b.ts - a.ts).slice(0, 30);
+  openSheet('¿Con qué venta se cobró?', `
+    <p class="muted" style="margin-top:0">Elige la venta. No se suma plata ni madera de nuevo.</p>
+    <ul class="list">${vs.length ? vs.map(v => `<li class="tap" data-act="pedidoLigar" data-p="${p.id}" data-v="${v.id}"><div class="grow"><b>Venta ${M.numVenta(v)}</b> ${parecido(p, v) ? '<span class="pill ok">parece esta</span>' : ''}<div class="small">${esc(v.items.map(M.nombreLinea).join(', '))}</div><div class="small muted">${new Date(v.ts).toLocaleDateString('es-CL')} ${M.hora(v.ts)} · ${esc(M.pagoTexto(v, false))}</div></div><b>${M.fmt$(v.total)}</b></li>`).join('') : '<li class="muted">No hay ventas recientes.</li>'}</ul>`);
+};
+ACT.pedidoLigar = d => {
+  const p = DB.get('pedidos', d.p), v = DB.get('ventas', d.v);
+  const ab = senaDe(p);
+  const cobroDeMas = ab > 0 && !v.sena && v.total >= totalDe(p);
+  openSheet(`Pedido #${p.num || ''} con venta ${M.numVenta(v)}`, `
+    <p style="margin-top:0">El pedido quedará pagado con la venta ${M.numVenta(v)} (${M.fmt$(v.total)}).</p>
+    ${cobroDeMas ? `<label class="row" style="font-weight:600"><input type="checkbox" id="plAb" checked style="width:26px;height:26px"> Descontar de la venta los abonos que ya había pagado (${M.fmt$(ab)})</label><p class="muted small" style="margin-top:4px">Déjalo marcado si en la venta se cobró el total completo, para que esos ${M.fmt$(ab)} no se cuenten dos veces.</p>` : ''}
+    <p><b>¿Ya se llevó toda la madera?</b></p>
+    <button class="btn ok block mb" id="plTodo" style="min-height:60px">Sí, se llevó todo</button>
+    <button class="btn block" id="plParte" style="min-height:60px">No, todavía falta que retire</button>`, {
+    mount: el => {
+      const ok = todo => {
+        let nv = { ...v, pedidoId: p.id, cambios: [...(v.cambios || []), { ts: Date.now(), userId: state.user, que: `Se ligó al pedido #${p.num || ''}` }] };
+        if (cobroDeMas && el.querySelector('#plAb')?.checked) {
+          const sena = Math.min(ab, v.total), total = v.total - sena;
+          nv = { ...nv, sena: (v.sena || 0) + sena, total, ...(v.pagos ? { pagos: M.escalarPagos(v.pagos, total) } : {}) };
+        }
+        DB.put('ventas', nv);
+        DB.put('pedidos', { ...p, estado: 'entregado', entregadoTs: v.ts, entregadoPor: state.user, ventaId: v.id, retiros: todo ? [{ ts: Date.now(), userId: state.user, items: p.items.map((l, i) => ({ i, cantidad: l.cantidad })) }] : (p.retiros || []) });
+        closeSheet(); render(); done(`Pedido #${p.num || ''} pagado`, todo ? 'Ya se llevó todo' : 'Queda en "Pagados, falta que retiren"');
+      };
+      el.querySelector('#plTodo').addEventListener('click', () => ok(true));
+      el.querySelector('#plParte').addEventListener('click', () => ok(false));
     },
   });
 };

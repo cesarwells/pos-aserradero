@@ -566,7 +566,12 @@ function cobrar() {
   const pe = state.pedidoEntrega ? DB.get('pedidos', state.pedidoEntrega) : null;
   const sena = pe ? senaDe(pe) : 0;
   const resto = Math.max(0, total - sena);
+  // ¿Se parece a un pedido pendiente? Avisar para cobrarlo desde el pedido (y no quede pendiente)
+  const k = l => l.productoId || (l.nombre || '') + (l.grosor || '') + 'x' + (l.ancho || '') + (l.largo || '');
+  const enCarro = new Set(state.cart.map(k));
+  const parecidos = pe ? [] : DB.all('pedidos').filter(p => (p.estado === 'pendiente' || p.estado === 'listo') && p.items.length && p.items.every(l => enCarro.has(k(l))));
   openSheet(pe && !resto ? 'Entregar pedido' : '¿Cómo pagó?', `
+    ${parecidos.map(p => `<div class="banner warn" style="margin-bottom:10px"><div class="grow">¿Es el <b>pedido #${p.num || ''}</b> de ${esc(DB.get('clientes', p.clienteId)?.nombre || 'cliente')}? Cóbralo desde el pedido para que no quede pendiente.</div><button class="btn sm primary" data-act="cobrarParecido" data-id="${p.id}">Es ese</button></div>`).join('')}
     <div class="card" style="padding:10px 12px">${state.cart.map((l, i) => `<div class="cobrolinea"><button class="grow nm" data-act="editarLinea" data-i="${i}"><b>${esc(M.nombreProducto(l))}</b>${l.kind === 'madera' ? ` · ${l.largo} m` : ''}<small>${M.fmt$(l.precio)} c/u · toca para cambiar</small></button><button class="q" data-act="lineaMas" data-i="${i}" data-d="-1">−</button><b class="c">${M.fmtN(l.cantidad)}</b><button class="q" data-act="lineaMas" data-i="${i}" data-d="1">+</button><b class="t">${M.fmt$(l.total)}</b></div>`).join('')}
     ${iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>+${M.fmt$(iva)}</b></div>` : ''}
     ${desc ? `<div class="row small ok"><span class="grow">Descuento</span><b>−${M.fmt$(desc)}</b></div>` : ''}
@@ -730,6 +735,7 @@ ACT.dsPct = d => { const i = document.getElementById('dsF'); i.value = Number(d.
 ACT.dsQuitar = () => state._dsOk(0);
 ACT.cancelEntrega = () => { state.pedidoEntrega = null; state.cart = []; render(); };
 ACT.cobrar = cobrar;
+ACT.cobrarParecido = d => { closeSheet(); state.cart = []; go('pedido', { id: d.id }); setTimeout(() => ACT.entregarPedido({ id: d.id }), 80); };
 // Lo que hay que cobrar ahora (con IVA, descuento y seña)
 function aCobrar() {
   const neto = state.cart.reduce((s, l) => s + l.total, 0);
