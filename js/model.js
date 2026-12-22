@@ -113,11 +113,21 @@ export function deudaCliente(clienteId) {
   }
   return { deuda, pendiente };
 }
-export function deudaTotal() {
+// Lo que falta pagar de pedidos abiertos (total − abonos). Es otra deuda, aparte del fiado:
+// cuando el pedido se entrega deja de contar aquí (si se fía, pasa al fiado).
+export function pedidosPorPagar(clienteId = null) {
+  return DB.all('pedidos').filter(p => p.estado !== 'entregado' && p.estado !== 'cancelado' && (!clienteId || p.clienteId === clienteId))
+    .map(p => ({ p, falta: p.items.reduce((t, l) => t + l.total, 0) - (p.senas || []).reduce((t, x) => t + x.monto, 0) }))
+    .filter(x => x.falta > 0).sort((a, b) => a.p.ts - b.p.ts);
+}
+export const faltaPedidos = (clienteId = null) => pedidosPorPagar(clienteId).reduce((t, x) => t + x.falta, 0);
+export function deudaFiadoTotal() {
   let t = 0;
   for (const c of DB.all('clientes')) t += Math.max(0, deudaCliente(c.id).deuda);
   return t;
 }
+// Todo lo que nos deben: fiado + lo que falta pagar de pedidos
+export const deudaTotal = () => deudaFiadoTotal() + faltaPedidos();
 
 // ---- Caja del día ----
 // Una línea por cierre: hora, quién, lo contado, lo que se llevó y si cuadró
@@ -252,6 +262,7 @@ export function informeTexto(dia) {
     L.push('');
   }
   L.push(`*Deuda total de clientes: ${fmt$(deudaTotal())}*`);
+  if (faltaPedidos()) L.push(`(fiado ${fmt$(deudaFiadoTotal())} + pedidos por pagar ${fmt$(faltaPedidos())})`);
   L.push('');
   if (d.salidas.length) {
     L.push('*Salidas de plata*');

@@ -129,6 +129,7 @@ export async function pdfCierre(dia) {
   const fiados = d.ventas.filter(v => M.montoPago(v, 'fiado'));
   titulo('Fiado');
   const fil = fiados.map(v => [hh(v.ts), DB.get('clientes', v.clienteId)?.nombre || 'Cliente', M.fmt$(M.montoPago(v, 'fiado'))]);
+  if (M.faltaPedidos()) { fil.push([{ content: 'Fiado de todos los clientes', colSpan: 2 }, M.fmt$(M.deudaFiadoTotal())]); fil.push([{ content: 'Falta pagar en pedidos', colSpan: 2 }, M.fmt$(M.faltaPedidos())]); }
   fil.push([{ content: 'Deuda total de todos los clientes', colSpan: 2, styles: { fontStyle: 'bold' } }, { content: M.fmt$(M.deudaTotal()), styles: { fontStyle: 'bold' } }]);
   tabla({ head: [['Hora', 'Cliente', 'Fiado hoy']], body: fil, columnStyles: { 0: { cellWidth: 17 }, 2: { halign: 'right', cellWidth: 30 } } });
 
