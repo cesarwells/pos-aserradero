@@ -85,6 +85,10 @@ const OTROS = {
   despacho: `<rect x="8" y="38" width="52" height="32" rx="3" fill="#e8b97f" stroke="#8a5a2b" stroke-width="2"/>
     <path d="M60 46 L78 46 L90 58 L90 70 L60 70 Z" fill="#2f6f4f" stroke="#1f4a35" stroke-width="2"/>
     <circle cx="24" cy="74" r="7" fill="#333"/><circle cx="76" cy="74" r="7" fill="#333"/>`,
+  paquete: `<ellipse cx="50" cy="84" rx="40" ry="6" fill="#000" opacity=".12"/>
+    <rect x="12" y="30" width="76" height="50" rx="3" fill="#e2b578" stroke="#8a5a2b" stroke-width="2"/>
+    <path d="M12 42.5 H88 M12 55 H88 M12 67.5 H88 M31 30 V80 M50 30 V80 M69 30 V80" stroke="#a8743c" stroke-width="1.4"/>
+    <path d="M24 26 V84 M76 26 V84" stroke="#3d2b1f" stroke-width="3.5" stroke-linecap="round"/>`,
   generico: `<rect x="18" y="30" width="64" height="40" rx="6" fill="#e8b97f" stroke="#8a5a2b" stroke-width="2"/>
     <circle cx="50" cy="50" r="10" fill="none" stroke="#c98f4f" stroke-width="2"/><circle cx="50" cy="50" r="4" fill="#c98f4f"/>`,
 };

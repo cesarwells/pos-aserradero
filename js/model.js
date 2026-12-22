@@ -19,7 +19,7 @@ export const MOTIVOS_SALIDA = {
   bencina: { nombre: 'Bencina', gasto: true },
   otro: { nombre: 'Otro', gasto: true },
 };
-export const UNIDADES = { unidad: ['unidad', 'unidades'], palada: ['palada', 'paladas'], saco: ['saco', 'sacos'], lote: ['lote', 'lotes'] };
+export const UNIDADES = { unidad: ['unidad', 'unidades'], palada: ['palada', 'paladas'], saco: ['saco', 'sacos'], lote: ['lote', 'lotes'], pulgada: ['pulgada', 'pulgadas'], paquete: ['paquete', 'paquetes'] };
 export const ROLES = { admin: 'Administrador', encargado: 'Encargado', vendedor: 'Vendedor' };
 
 export const fmt$ = v => { const n = Math.round(Number(v) || 0); return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('es-CL'); };
@@ -87,6 +87,9 @@ export function nombreLinea(it) {
   const u = UNIDADES[it.unidad] || UNIDADES.unidad;
   const un = it.cantidad === 1 ? u[0] : u[1];
   if (it.unidad === 'unidad') return `${fmtN(it.cantidad)} ${it.nombre}`;
+  // "30 pulgadas" / "30 pulgadas (otro precio)"
+  if (it.unidad === 'paquete') return `${fmtN(it.cantidad)} ${un} de ${(it.nombre || '').replace(/^paquetes?\s*(de\s*)?/i, '')}`;
+  if (it.unidad === 'pulgada') { const r = (it.nombre || '').replace(/^pulgadas?\s*/i, ''); return `${fmtN(it.cantidad)} ${un}${r ? ` (${r})` : ''}`; }
   return `${fmtN(it.cantidad)} ${un} de ${it.nombre.toLowerCase()}`;
 }
 

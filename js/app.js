@@ -338,7 +338,7 @@ function banners() {
 
 SCREENS.vender = () => {
   const prods = DB.all('productos').filter(p => p.activo !== false);
-  const tabsV = [['top', '‹ Principales'], ...M.LARGOS.map(l => [l, l + ' m']), ['otros', 'Otros'], ['buscar', '🔍 Buscar']];
+  const tabsV = [['top', '‹ Principales'], ...M.LARGOS.map(l => [l, l + ' m']), ['pulgada', 'Pulgada'], ['otros', 'Otros'], ['buscar', '🔍 Buscar']];
   let body = '';
   if (!prods.length) {
     body = `<div class="card center" style="padding:28px">
@@ -358,11 +358,15 @@ SCREENS.vender = () => {
       if (!list.length) body = `<div class="card muted">Aquí van los productos que más se venden.${can('productos') ? ' Márcalos con ⭐ en Más → Productos.' : ''}</div>`;
       else body = `<div class="grid">${list.map(p => tile(p, true)).join('')}</div>`;
       body += `<div class="btns mt"><button class="btn" data-act="vTab" data-v="${M.LARGOS[0]}" style="min-height:70px;font-size:1.15rem">📏 Otras medidas</button><button class="btn" data-act="vTab" data-v="otros" style="min-height:70px;font-size:1.15rem">🪣 Aserrín y otros</button></div>
+        ${prods.some(esPulgada) ? '<button class="btn block mt" data-act="vTab" data-v="pulgada" style="min-height:64px;font-size:1.15rem">📦 Pulgada (paquetes)</button>' : ''}
         <button class="btn block mt" data-act="especial" style="min-height:60px;font-size:1.1rem">✏️ Pedido especial (otra medida)</button>
         <button class="btn ghost block mt" data-act="vTab" data-v="buscar">🔍 Buscar una medida</button>
         ${can('productos') ? '<button class="btn ghost block sm" data-act="ordenarPrincipal">✏️ Agregar u ordenar productos de esta pantalla</button>' : ''}`;
+    } else if (t === 'pulgada') {
+      list = prods.filter(esPulgada).sort((a, b) => (a.orden || 0) - (b.orden || 0));
+      body = list.length ? `<p class="muted" style="margin:0 4px 10px">Madera cubicada por paquete.</p><div class="grid">${list.map(p => tile(p)).join('')}</div>` : '<div class="card muted">No hay productos de pulgada.</div>';
     } else if (t === 'otros') {
-      list = prods.filter(p => p.kind !== 'madera').sort(M.ordenProductos);
+      list = prods.filter(p => p.kind !== 'madera' && !esPulgada(p)).sort(M.ordenProductos);
       body = list.length ? `<div class="grid">${list.map(p => tile(p)).join('')}</div>` : '<div class="card muted">No hay otros productos.</div>';
     } else if (t === 'buscar') {
       const q = state.buscar.toLowerCase().replace(/\s/g, '').replace('*', 'x').replace('×', 'x');
@@ -422,6 +426,7 @@ SCREENS.vender = () => {
 };
 ACT.vTab = d => { state.venderTab = d.v; render(); };
 ACT.fTipo = d => { state.venderTipo = d.v; render(); };
+function esPulgada(p) { return p.kind !== 'madera' && (p.unidad === 'pulgada' || p.unidad === 'paquete'); }
 ACT.fGrosor = d => { state.venderGrosor = d.v; render(); };
 
 // Hoja: cantidad y precio
@@ -433,12 +438,12 @@ ACT.pick = d => {
   const unidad = p.kind === 'madera' ? 'piezas' : (M.UNIDADES[p.unidad] || M.UNIDADES.unidad)[1];
   const body = `
     <div class="center muted" style="margin-top:-6px">${p.kind === 'madera' ? `Largo <b>${p.largo} m</b> · ${M.fmtN(M.pulgadasPieza(p))} ${M.pulgadasPieza(p) === 1 ? 'pulgada' : 'pulgadas'} c/u` : ''}</div>
-    <label class="center" style="font-size:1.1rem">¿Cuántas ${unidad}?</label>
+    <label class="center" style="font-size:1.1rem">¿${p.unidad === 'paquete' || p.unidad === 'saco' || p.unidad === 'lote' ? 'Cuántos' : 'Cuántas'} ${unidad}?</label>
     <div class="qty"><button data-act="qMinus">−</button><input id="qCant" type="text" inputmode="decimal" value="1"><button data-act="qPlus">+</button></div>
-    <div class="quick">${[5, 10, 20, 50, 100].map(n => `<button data-act="qSet" data-n="${n}">${n}</button>`).join('')}</div>
-    <label>${libre ? 'Precio <small>(escribe a cuánto se vende)</small>' : 'Precio de cada una <small>(cámbialo si se lo dejaste a otro valor)</small>'}</label>
+    <div class="quick">${(p.unidad === 'paquete' ? [1, 2, 3, 4, 5] : [5, 10, 20, 50, 100]).map(n => `<button data-act="qSet" data-n="${n}">${n}</button>`).join('')}</div>
+    <label>${p.unidad === 'pulgada' ? `Precio por pulgada <small>(${libre ? 'escribe a cuánto se vende' : 'cámbialo si se lo dejaste a otro valor'})</small>` : p.unidad === 'paquete' ? 'Precio de cada paquete <small>(cámbialo si se lo dejaste a otro valor)</small>' : libre ? 'Precio <small>(escribe a cuánto se vende)</small>' : 'Precio de cada una <small>(cámbialo si se lo dejaste a otro valor)</small>'}</label>
     ${moneyInput('qPrecio', p.precio || '')}
-    ${can('productos') && p.precio ? `<button class="btn ghost sm" data-act="qPrecioFijo" style="margin-top:-4px">💾 Dejar este precio para siempre</button>` : ''}
+    ${can('productos') && (p.precio || p.unidad === 'pulgada') ? `<button class="btn ghost sm" data-act="qPrecioFijo" style="margin-top:-4px">💾 Dejar este precio para siempre</button>` : ''}
     ${(p.precios || []).length ? `<div class="quick">${p.precios.map(v => `<button data-act="qPrecioSet" data-v="${v}">${M.fmt$(v)}</button>`).join('')}</div>` : ''}
     ${p.despacho ? `<label class="row" style="font-weight:600"><input type="checkbox" id="qDesp" style="width:28px;height:28px"> Con despacho</label><div id="qDespBox" class="hidden">${moneyInput('qDespMonto', p.costoDespacho || '', 'Costo del despacho')}</div>` : ''}
     <div class="total-line"><span>Total</span><b id="qTotal">${M.fmt$(p.precio || 0)}</b></div>

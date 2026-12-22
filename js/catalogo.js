@@ -33,6 +33,10 @@ export const OTROS = [
   { nombre: 'Lampazo', icono: 'lampazo', unidad: 'lote', precio: 0, despacho: true },
   { nombre: 'Charlata', icono: 'charlata', unidad: 'unidad', precio: 1000, precios: [1000, 800] },
   { nombre: 'Cantonera', icono: 'cantonera', unidad: 'unidad', precio: 0 },
+  // Pulgada: madera cubicada que se vende por paquete. 3 paquetes fijos a $2.600 la pulgada
+  // y una pulgada suelta con precio variable (se escribe al vender o se deja fijo).
+  ...[120, 126, 128].map(n => ({ nombre: `Paquete ${n} pulgadas`, icono: 'paquete', unidad: 'paquete', pulgadasPaquete: n, precio: n * 2600 })),
+  { nombre: 'Pulgada precio variable', icono: 'paquete', unidad: 'pulgada', precio: 0 },
 ];
 const keyOtro = p => (p.nombre + '|' + p.unidad).toLowerCase();
 
@@ -51,6 +55,9 @@ export function completarCatalogo() {
     const nuevo = precioPieza(p.grosor, p.ancho, p.largo);
     if (p.precio === precioViejo(p.grosor, p.ancho, p.largo) && p.precio !== nuevo) DB.put('productos', { ...p, precio: nuevo });
   }
+  // Productos "Pulgada" (agregados después): se suman solos si faltan
+  const otros = DB.all('productos', true).filter(p => p.kind !== 'madera');
+  OTROS.forEach((o, i) => { if ((o.unidad === 'pulgada' || o.unidad === 'paquete') && !otros.some(p => keyOtro(p) === keyOtro(o))) DB.put('productos', { kind: 'otro', ...o, activo: true, orden: i + 1 }); });
   CATALOGO.forEach((c, i) => { if (!ex.has(key(c)) && c.tipo === 'palo' && c.grosor === 2 && c.ancho === 2) DB.put('productos', { kind: 'madera', ...c, precio: precioPieza(c.grosor, c.ancho, c.largo), activo: true, destacado: false, orden: 100 + i }); });
 }
 
