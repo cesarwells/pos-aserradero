@@ -155,7 +155,7 @@ ACT.abrirCaja = () => {
   if (ant) quedo = ant.cerrada ? Number(ant.conteo) || 0 : M.datosDia(ant.dia).esperado;
   openSheet('Abrir la caja', `
     <p style="margin-top:0">¿Con cuánta plata parte la caja hoy?</p>
-    ${quedo != null ? `<div class="banner info" style="margin-bottom:10px"><div class="grow">${ant.cerrada ? 'Al cerrar' : 'Según el sistema'}, el ${M.fechaLarga(ant.dia).toLowerCase()} quedaron <b>${M.fmt$(quedo)}</b> en caja. Si alguien sacó plata, cambia el monto.</div></div>` : ''}
+    ${quedo != null ? `<div class="banner info" style="margin-bottom:10px"><div class="grow">${ant.cerrada ? `El ${M.fechaLarga(ant.dia).toLowerCase()} se dejaron <b>${M.fmt$(quedo)}</b> de sencillo` : `Según el sistema, el ${M.fechaLarga(ant.dia).toLowerCase()} quedaron <b>${M.fmt$(quedo)}</b> en caja`}. Ya viene puesto; cámbialo solo si no es lo que hay.</div></div>` : ''}
     ${moneyInput('cjSen', quedo ?? '')}
     <button class="btn primary block mt" id="cjOk">Abrir caja</button>`, {
     focus: 'cjSen',
@@ -263,12 +263,17 @@ ACT.reabrir = () => {
 
 ACT.cerrarDia = () => {
   const d = M.datosDia(M.hoy());
-  openSheet('Cerrar el día', `
+  openSheet('Cerrar caja', `
     <p style="margin-top:0;font-size:1.1rem">Cuenta toda la plata en efectivo que hay en la caja y escríbela aquí.</p>
     <label>¿Cuánta plata hay?</label>${moneyInput('ciCont', '')}
     <div class="card mt" id="ciRes" style="padding:12px 14px"><div class="row"><span class="grow">Debería haber</span><b>${M.fmt$(d.esperado)}</b></div><div class="row" id="ciDif"></div></div>
-    <label>¿Te llevas plata ahora? <small>(si no, déjalo vacío)</small></label>${moneyInput('ciLleva', '')}
-    <div class="row muted" id="ciQueda" style="margin-top:6px"></div>
+    <div class="card mt" style="padding:12px 14px">
+      <div class="row" style="gap:10px;align-items:flex-end">
+        <div class="grow"><label style="margin-top:0">Plata que te llevas</label>${moneyInput('ciLleva', '')}</div>
+        <div class="grow"><label style="margin-top:0">Sencillo que dejas</label>${moneyInput('ciQueda', '')}</div>
+      </div>
+      <p class="muted small" style="margin:6px 0 0">Escribe uno y el otro se calcula solo. Mañana la caja parte con el sencillo que dejas.</p>
+    </div>
     <button class="btn primary block mt" id="ciOk" style="min-height:64px">Cerrar caja</button>
     <p class="muted small center" style="margin-bottom:0">Si después llega alguien, la puedes abrir de nuevo.</p>`, {
     focus: 'ciCont',
@@ -279,17 +284,27 @@ ACT.cerrarDia = () => {
         const box = el.querySelector('#ciDif');
         if (isNaN(v)) { box.innerHTML = ''; return; }
         const dif = v - d.esperado;
-        box.innerHTML = dif === 0 ? '<span class="grow ok"><b>✅ Cuadra perfecto</b></span>' : `<span class="grow ${dif > 0 ? 'ok' : 'bad'}"><b>${dif > 0 ? 'Sobran' : 'Faltan'}</b></span><b class="${dif > 0 ? 'ok' : 'bad'}">${M.fmt$(Math.abs(dif))}</b>`;
-        const ll = num('ciLleva');
-        el.querySelector('#ciQueda').innerHTML = ll > 0 ? `<span class="grow">Queda en caja</span><b>${M.fmt$(v - ll)}</b>` : '';
+        // Diferencia chica (menos de $1.000): seguro son monedas que no se cuentan
+        const chica = Math.abs(dif) < 1000;
+        box.innerHTML = dif === 0 ? '<span class="grow ok"><b>✅ Cuadra perfecto</b></span>' : `<span class="grow ${dif > 0 || chica ? 'ok' : 'bad'}"><b>${dif > 0 ? 'Sobran' : 'Faltan'}</b>${chica ? ' <small class="muted">(pueden ser monedas)</small>' : ''}</span><b class="${dif > 0 || chica ? 'ok' : 'bad'}">${M.fmt$(Math.abs(dif))}</b>`;
       };
-      i.addEventListener('input', () => setTimeout(upd, 0));
-      el.querySelector('#ciLleva').addEventListener('input', () => setTimeout(upd, 0));
+      const fmtIn = (id, x) => { el.querySelector('#' + id).value = x > 0 ? Number(x).toLocaleString('es-CL') : x === 0 ? '0' : ''; };
+      // Llevas + dejas = lo contado: al escribir uno se calcula el otro
+      let ultimo = null;
+      const recalc = () => {
+        const v = num('ciCont'); if (isNaN(v)) return;
+        if (ultimo === 'ciQueda') { const q = num('ciQueda'); if (!isNaN(q)) fmtIn('ciLleva', Math.max(0, v - q)); }
+        else if (ultimo === 'ciLleva') { const l = num('ciLleva'); fmtIn('ciQueda', Math.max(0, v - (isNaN(l) ? 0 : l))); }
+      };
+      i.addEventListener('input', () => setTimeout(() => { upd(); if (!ultimo) fmtIn('ciQueda', num('ciCont')); else recalc(); }, 0));
+      for (const id of ['ciLleva', 'ciQueda']) el.querySelector('#' + id).addEventListener('input', () => setTimeout(() => { ultimo = id; recalc(); }, 0));
       el.querySelector('#ciOk').addEventListener('click', () => {
         const v = num('ciCont');
         if (isNaN(v)) return toast('Escribe cuánta plata contaste');
-        const lleva = Math.max(0, num('ciLleva') || 0);
+        const qq = num('ciQueda');
+        const lleva = !isNaN(qq) && ultimo !== 'ciLleva' ? Math.max(0, v - qq) : Math.max(0, num('ciLleva') || 0);
         if (lleva > v) return toast('No te puedes llevar más de lo que hay');
+        if (!isNaN(qq) && qq > v) return toast('No puedes dejar más de lo que contaste');
         const ts = Date.now();
         // Lo que se lleva queda como salida "Retiro del dueño", así el turno siguiente cuadra
         if (lleva) AVISOS.salida(DB.put('salidas', { ts, dia: M.hoy(), motivo: 'retiro', monto: lleva, detalle: 'Se llevó al cerrar caja', userId: state.user }));
