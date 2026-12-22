@@ -169,6 +169,9 @@ export function datosDia(dia) {
   // Devoluciones de préstamos de trabajadores en efectivo: entran a la caja
   const devPrestamos = DB.all('devprestamos').filter(x => x.dia === dia);
   const devEf = devPrestamos.filter(x => x.medio === 'efectivo').reduce((s, x) => s + x.monto, 0);
+  // Otros ingresos de plata a la caja (ej: se puso sencillo, devolución de un proveedor)
+  const ingresos = DB.all('ingresos').filter(x => x.dia === dia).sort((a, b) => a.ts - b.ts);
+  const totalIngresos = ingresos.reduce((s, x) => s + x.monto, 0);
   // Señas de pedidos recibidas este día
   const senas = [];
   for (const p of DB.all('pedidos')) for (const s of p.senas || []) if (s.dia === dia) senas.push({ ...s, pedido: p });
@@ -182,11 +185,11 @@ export function datosDia(dia) {
   const ajuste = previos.reduce((s, x) => s + (Number(x.diferencia) || 0), 0);
   // Al abrir de nuevo se puede partir con otro monto (se puso o se sacó sencillo)
   const ajusteApertura = previos.reduce((s, x) => s + (x.reabre && x.reabre.monto != null ? x.reabre.monto - (x.queda ?? x.contado ?? 0) : 0), 0);
-  const esperado = sencillo + porPago.efectivo + abonoEf + senaEf + devEf - totalSalidas + ajuste + ajusteApertura;
+  const esperado = sencillo + porPago.efectivo + abonoEf + senaEf + devEf + totalIngresos - totalSalidas + ajuste + ajusteApertura;
   const contado = caja && caja.cerrada ? Number(caja.conteo) || 0 : null;
   const diferencia = contado == null ? null : contado - esperado;
   const diferenciaDia = ajuste + (diferencia || 0);
-  return { dia, ventas, abonos, salidas, caja, senas, senaEf, senaOtros, porPago, total, abonoEf, abonoOtros, totalSalidas, sencillo, esperado, contado, diferencia, cierres, ajuste, ajusteApertura, diferenciaDia, devPrestamos, devEf };
+  return { dia, ventas, abonos, salidas, caja, senas, senaEf, senaOtros, porPago, total, abonoEf, abonoOtros, totalSalidas, sencillo, esperado, contado, diferencia, cierres, ajuste, ajusteApertura, diferenciaDia, devPrestamos, devEf, ingresos, totalIngresos };
 }
 
 // Agrupa líneas de venta: por largo (madera) y otros
@@ -295,6 +298,7 @@ export function informeTexto(dia) {
   L.push(`+ Ventas en efectivo: ${fmt$(d.porPago.efectivo)}`);
   if (d.abonoEf) L.push(`+ Pagos de fiado en efectivo: ${fmt$(d.abonoEf)}`);
   if (d.devEf) L.push(`+ Devoluciones de préstamos: ${fmt$(d.devEf)}`);
+  if (d.totalIngresos) L.push(`+ Otros ingresos: ${fmt$(d.totalIngresos)}`);
   if (d.senaEf) L.push(`+ Abonos de pedidos en efectivo: ${fmt$(d.senaEf)}`);
   if (d.totalSalidas) L.push(`− Salidas: ${fmt$(d.totalSalidas)}`);
   if (d.ajuste) L.push(`${d.ajuste > 0 ? '+ Sobró' : '− Faltó'} en cierres anteriores: ${fmt$(Math.abs(d.ajuste))}`);

@@ -134,6 +134,9 @@ export const AVISOS = {
   devPrestamo(nombre, monto, medio, debe) {
     avisar(`Devolución de préstamo: ${nombre} ${M.fmt$(monto)}`, [`${nombre} devolvió ${M.fmt$(monto)} (${medio === 'sueldo' ? 'descontado del sueldo' : 'en efectivo, entró a la caja'}).`, `Le queda por devolver: ${M.fmt$(Math.max(0, debe))}`]);
   },
+  ingreso(motivo, monto) {
+    avisar(`Ingreso de plata: ${M.fmt$(monto)}`, [`Entraron ${M.fmt$(monto)} a la caja.`, `Motivo: ${motivo}`]);
+  },
   salida(s) {
     avisar(`Salida de plata: ${M.MOTIVOS_SALIDA[s.motivo]?.nombre || s.motivo} ${M.fmt$(s.monto)}`, [`Se sacaron ${M.fmt$(s.monto)} de la caja.`, `Motivo: ${M.MOTIVOS_SALIDA[s.motivo]?.nombre || s.motivo}`, s.detalle ? `Detalle: ${s.detalle}` : ''].filter(Boolean));
   },

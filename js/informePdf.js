@@ -86,6 +86,7 @@ export async function pdfCierre(dia) {
   const cj = [['Sencillo inicial', M.fmt$(d.sencillo)], ['+ Ventas en efectivo', M.fmt$(d.porPago.efectivo)]];
   if (d.abonoEf) cj.push(['+ Pagos de fiado en efectivo', M.fmt$(d.abonoEf)]);
   if (d.devEf) cj.push(['+ Devoluciones de préstamos', M.fmt$(d.devEf)]);
+  if (d.totalIngresos) cj.push(['+ Otros ingresos', M.fmt$(d.totalIngresos)]);
   if (d.senaEf) cj.push(['+ Abonos de pedidos en efectivo', M.fmt$(d.senaEf)]);
   if (d.totalSalidas) cj.push(['- Salidas de plata', M.fmt$(d.totalSalidas)]);
   if (d.ajuste) cj.push([(d.ajuste > 0 ? '+ Sobró' : '- Faltó') + ' en cierres anteriores', M.fmt$(Math.abs(d.ajuste))]);
@@ -167,6 +168,7 @@ export async function pdfCierre(dia) {
   // Plata que entró o salió fuera de las ventas
   const movs = [
     ...d.devPrestamos.filter(x => x.medio === 'efectivo').map(x => [hh(x.ts), `Devolución de préstamo: ${DB.get('trabajadores', x.trabajadorId)?.nombre || 'trabajador'}`, nombreU(x.userId), '+' + M.fmt$(x.monto), x.ts]),
+    ...d.ingresos.map(x => [hh(x.ts), 'Ingreso: ' + (x.motivo || 'otro ingreso'), nombreU(x.userId), '+' + M.fmt$(x.monto), x.ts]),
     ...d.salidas.map(s => [hh(s.ts), 'Salida: ' + (M.MOTIVOS_SALIDA[s.motivo]?.nombre || s.motivo) + (s.detalle ? ' (' + s.detalle + ')' : ''), nombreU(s.userId), '-' + M.fmt$(s.monto), s.ts]),
     ...d.abonos.map(a => [hh(a.ts), `Pago de fiado: ${DB.get('clientes', a.clienteId)?.nombre || 'Cliente'} (${M.PAGOS[a.medio]?.nombre || a.medio})${a.estado === 'pendiente' ? ', por confirmar' : ''}`, nombreU(a.userId), '+' + M.fmt$(a.monto), a.ts]),
     ...d.senas.map(s => [hh(s.ts), `Abono de pedido: ${DB.get('clientes', s.pedido.clienteId)?.nombre || 'Cliente'} (${M.PAGOS[s.medio]?.nombre || s.medio})`, nombreU(s.userId), '+' + M.fmt$(s.monto), s.ts]),
@@ -211,6 +213,7 @@ export async function pdfCierre(dia) {
     for (const r of p.retiros || []) if (enDia(r.ts)) add(r.ts, `${cli} retiró madera del pedido: ${r.items.map(it => M.nombreLinea({ ...p.items[it.i], cantidad: it.cantidad })).join(', ')}`, nombreU(r.userId));
   }
   for (const x of d.devPrestamos) add(x.ts, `Devolución de préstamo de ${DB.get('trabajadores', x.trabajadorId)?.nombre || 'trabajador'} (${x.medio === 'sueldo' ? 'descontado del sueldo' : 'en efectivo'})`, nombreU(x.userId), M.fmt$(x.monto));
+  for (const x of d.ingresos) add(x.ts, 'Ingreso de plata a la caja: ' + (x.motivo || 'otro'), nombreU(x.userId), M.fmt$(x.monto));
   for (const g of DB.all('gastos').filter(g => g.fecha === dia)) add(g.ts || 0, `Gasto: ${g.categoria || ''}${g.detalle ? ' (' + g.detalle + ')' : ''}`, nombreU(g.userId), M.fmt$(g.monto));
   for (const c of DB.all('compras').filter(c => c.fecha === dia)) add(c.ts || 0, `Compra de madera: ${c.proveedor || ''}${c.detalle ? ' (' + c.detalle + ')' : ''}${c.cantidad ? ' · ' + c.cantidad : ''}${c.pagado === false ? ' · falta pagar' : ''}`, nombreU(c.userId), M.fmt$(c.monto));
   ev.sort((a, b) => a[0] - b[0]);

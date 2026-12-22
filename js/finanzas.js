@@ -78,13 +78,13 @@ const barras = (grupos, clase = 'bad') => {
 };
 
 // ---------- Anotar egreso ----------
-export function egresoSheet() {
+export function egresoSheet(pre = null) {
   M.cargarMotivos();
   const admin = can('gastos');
   const cats = Object.entries(M.MOTIVOS_SALIDA).filter(([k]) => k !== 'anticipo');
   openSheet('Anotar egreso de plata', `
     <label style="margin-top:0">¿En qué se gastó?</label>
-    <div class="chips" id="egCat">${cats.map(([k, x], i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${k}" style="padding:12px 14px">${esc(x.nombre)}</button>`).join('')}
+    <div class="chips" id="egCat">${cats.map(([k, x], i) => `<button class="${(pre ? k === pre : i === 0) ? 'on' : ''}" data-act="chip" data-v="${k}" style="padding:12px 14px">${esc(x.nombre)}</button>`).join('')}
       <button data-act="egPrestamo" style="padding:12px 14px">Préstamo a trabajador ›</button>
       ${admin ? '<button data-act="egCamionada" style="padding:12px 14px">Camionada de madera ›</button>' : ''}</div>
     <label>¿Cuánto?</label>${moneyInput('egMonto', '')}
@@ -106,7 +106,7 @@ export function egresoSheet() {
     }),
   });
 }
-ACT.egreso = () => egresoSheet();
+ACT.egreso = d => egresoSheet(d && d.v || null);
 ACT.egPrestamo = () => { closeSheet(); prestarSheet(); };
 ACT.egCamionada = () => { closeSheet(); ACT.compra(); };
 
@@ -248,3 +248,70 @@ ACT.rmMes = d => { state.rmMes = d.v; render(); };
 export function opcionesCubicacion(sel) {
   return DB.all('cubicaciones').sort((a, b) => b.ts - a.ts).slice(0, 40).map(c => { const t = totalesCub(c); return `<option value="${c.id}" data-m3="${t.vol}" ${c.id === sel ? 'selected' : ''}>${esc(c.nombre)} · ${fechaCorta(c.fecha)} · ${m3txt(t.vol)} m³</option>`; }).join('');
 }
+
+// ---------- Ingreso de plata a la caja (que no es venta) ----------
+export function ingresoSheet() {
+  openSheet('Ingreso de plata', `
+    <label style="margin-top:0">¿Qué plata entró?</label>
+    <div class="chips" id="inMot">${['Se puso sencillo', 'Devolución de un proveedor', 'Préstamo al negocio', 'Otro ingreso'].map((x, i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${x}" style="padding:12px 14px">${x}</button>`).join('')}</div>
+    <label>¿Cuánto?</label>${moneyInput('inMonto', '')}
+    <label>Detalle <small>(opcional)</small></label><input id="inDet">
+    <label>Fecha <small>(cámbiala si fue otro día)</small></label><input id="inFecha" type="date" value="${M.hoy()}" max="${M.hoy()}">
+    <p class="muted small" style="margin:8px 0 0">Entra a la caja. Para ventas, pagos de fiado o abonos usa sus botones.</p>
+    <button class="btn ok block mt" id="inOk" style="min-height:60px">Guardar ingreso</button>`, {
+    mount: el => el.querySelector('#inOk').addEventListener('click', () => {
+      const monto = num('inMonto'); if (!(monto > 0)) return toast('Escribe el monto');
+      const dia = val('inFecha') || M.hoy(); if (dia > M.hoy()) return toast('La fecha no puede ser después de hoy');
+      const det = val('inDet');
+      const motivo = el.querySelector('#inMot .on').dataset.v + (det ? ' · ' + det : '');
+      DB.put('ingresos', { ts: tsDe(dia), dia, motivo, monto, userId: state.user, ...(dia !== M.hoy() ? { otraFecha: true, anotadaTs: Date.now() } : {}) });
+      AVISOS.ingreso && AVISOS.ingreso(motivo, monto);
+      closeSheet(); render(); done('Ingreso anotado', M.fmt$(monto));
+    }),
+  });
+}
+ACT.ingreso = () => ingresoSheet();
+ACT.diaPrestamo = () => prestarSheet();
+ACT.borrarIngreso = d => confirmSheet('¿Borrar este ingreso?', 'Se quitará del cuadre de caja.', 'Borrar', () => { DB.remove('ingresos', d.id); render(); }, true);
+
+// ---------- "$ Ventas": todos los movimientos del día, en orden ----------
+SCREENS.dia = () => {
+  const hoy = M.hoy();
+  const dia = (can('historial') && state.diaVer) || hoy;
+  const d = M.datosDia(dia);
+  const verBorradas = can('historial');
+  const ventas = DB.all('ventas', true).filter(v => v.dia === dia && !v._del && (verBorradas || !v.anulada));
+  const nombreC = id => DB.get('clientes', id)?.nombre || '';
+  const L = [];
+  for (const v of ventas) L.push({ ts: v.ts, tipo: M.esDev(v) ? 'Devolución' : 'Venta', det: v.items.map(it => M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })).join(', '), sub: M.pagoTexto(v, false) + (v.clienteId ? ' · ' + nombreC(v.clienteId) : ''), monto: v.total, signo: v.total < 0 ? '−' : '+', cls: v.anulada ? 'muted' : 'ok', act: `data-act="verVenta" data-id="${v.id}"`, tachar: v.anulada, quien: v.userId, pill: v.anulada ? 'borrada' : '' });
+  for (const a of d.abonos) L.push({ ts: a.ts, tipo: 'Pago de fiado', det: nombreC(a.clienteId), sub: (M.PAGOS[a.medio]?.nombre || a.medio) + (a.estado === 'pendiente' ? ' · por confirmar' : ''), monto: a.monto, signo: '+', cls: 'ok', quien: a.userId });
+  for (const s2 of d.senas) L.push({ ts: s2.ts, tipo: 'Abono de pedido', det: nombreC(s2.pedido.clienteId), sub: M.PAGOS[s2.medio]?.nombre || s2.medio, monto: s2.monto, signo: '+', cls: 'ok', quien: s2.userId });
+  for (const x of d.ingresos) L.push({ ts: x.ts, tipo: 'Ingreso', det: x.motivo, sub: 'Entró a la caja', monto: x.monto, signo: '+', cls: 'ok', quien: x.userId, borrar: can('admin') ? `borrarIngreso" data-id="${x.id}` : '' });
+  for (const x of d.devPrestamos) L.push({ ts: x.ts, tipo: 'Devolución de préstamo', det: DB.get('trabajadores', x.trabajadorId)?.nombre || '', sub: x.medio === 'sueldo' ? 'Descontado del sueldo' : 'En efectivo', monto: x.monto, signo: x.medio === 'sueldo' ? '' : '+', cls: x.medio === 'sueldo' ? 'muted' : 'ok', quien: x.userId });
+  for (const s2 of d.salidas) L.push({ ts: s2.ts, tipo: M.MOTIVOS_SALIDA[s2.motivo]?.nombre || s2.motivo, det: s2.detalle || '', sub: 'Salió de la caja', monto: s2.monto, signo: '−', cls: 'bad', quien: s2.userId, borrar: can('admin') || s2.userId === state.user ? `egBorrarSalida" data-id="${s2.id}` : '' });
+  if (can('gastos')) for (const x of salidasPeriodo(dia, dia)) if (x.col !== 'salidas' && x.origen !== 'caja') L.push({ ts: x.ts, tipo: x.cat, det: x.detalle, sub: x.origen === 'pendiente' ? 'Por pagar' : (ORIGEN[x.origen] || x.origen), monto: x.monto, signo: '−', cls: 'bad', quien: x.userId, act: `data-act="${x.col === 'compras' ? 'compra' : 'gasto'}" data-id="${x.id}"` });
+  L.sort((a, b) => b.ts - a.ts);
+  const entro = L.filter(x => x.signo === '+' && x.tipo !== 'Venta' && x.tipo !== 'Devolución').reduce((a, x) => a + x.monto, 0) + ventas.filter(v => !v.anulada).reduce((a, v) => a + M.partes(v).filter(p => p.medio !== 'fiado').reduce((t, p) => t + p.monto, 0), 0);
+  const salio = L.filter(x => x.signo === '−' && !x.tachar && x.tipo !== 'Devolución').reduce((a, x) => a + x.monto, 0);
+  const nav = can('historial') ? `<div class="row mb" style="justify-content:space-between"><button class="btn sm" data-act="diaMover" data-v="-1">‹ Día anterior</button><b>${dia === hoy ? 'Hoy' : M.fechaLarga(dia)}</b><button class="btn sm" data-act="diaMover" data-v="1" ${dia >= hoy ? 'disabled' : ''}>Día siguiente ›</button></div>` : `<p class="muted" style="margin:0 4px 10px">${M.fechaLarga(dia)}</p>`;
+  const html = `
+    ${nav}
+    <div class="kpis">
+      <div class="kpi"><div class="l">Vendido</div><div class="v">${M.fmt$(d.total)}</div><div class="small muted">${M.nVentas(d.ventas)} ventas</div></div>
+      <div class="kpi"><div class="l">Entró / salió</div><div class="small">Entró <b class="ok">${M.fmt$(entro)}</b></div><div class="small">Salió <b class="bad">${M.fmt$(salio)}</b></div>${d.caja ? `<div class="small muted">Caja: ${M.fmt$(d.esperado)}</div>` : ''}</div>
+    </div>
+    ${dia === hoy ? `<div class="movgrid">
+      <button class="btn ok" data-act="ingreso">＋ Ingreso</button>
+      <button class="btn" data-act="egreso">💸 Egreso</button>
+      <button class="btn" data-act="egreso" data-v="retiro">Retiro</button>
+      <button class="btn" data-act="diaPrestamo">Préstamo</button>
+    </div>` : ''}
+    <div class="card"><h2>Movimientos ${dia === hoy ? 'de hoy' : 'del día'}</h2><ul class="list">${L.length ? L.map(x => `<li ${x.act ? 'class="tap" ' + x.act : ''} style="${x.tachar ? 'opacity:.5' : ''}"><div class="grow"><div><b>${M.hora(x.ts)}</b> · <b>${esc(x.tipo)}</b> ${x.pill ? `<span class="pill bad">${x.pill}</span>` : ''}</div>${x.det ? `<div class="small">${esc(x.det)}</div>` : ''}<div class="small muted">${x.sub ? esc(x.sub.replace(/<[^>]+>/g, '')) + ' · ' : ''}${esc(usuarioNombre(x.quien))}</div></div><b class="${x.cls}" style="${x.tachar ? 'text-decoration:line-through' : ''}">${x.signo}${M.fmt$(Math.abs(x.monto))}</b>${x.borrar && dia === hoy ? `<button class="btn sm danger" data-act="${x.borrar}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">Todavía no hay movimientos hoy.</li>'}</ul></div>`;
+  return { title: 'Ventas del día', html };
+};
+ACT.diaMover = d => {
+  const cur = state.diaVer || M.hoy();
+  const [y, m, dd] = cur.split('-').map(Number);
+  const n = M.hoy(new Date(y, m - 1, dd + Number(d.v)));
+  state.diaVer = n > M.hoy() ? M.hoy() : n; render();
+};
