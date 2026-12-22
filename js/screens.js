@@ -13,6 +13,15 @@ const telWa = t => { let d = String(t || '').replace(/\D/g, ''); if (d.length ==
 const deudaVista = id => { const d = M.deudaCliente(id); return can('pagos') ? d : { deuda: d.deuda - d.pendiente, pendiente: 0 }; };
 
 // ---------- Fiados ----------
+// Lo que falta pagar de pedidos que siguen abiertos. Se muestra en Fiados, pero aparte:
+// no se suma a la deuda de fiado (se paga al cobrar el pedido; si ahí se fía, recién pasa a fiado).
+function pedidosPorPagar(clienteId = null) {
+  return DB.all('pedidos').filter(p => p.estado !== 'entregado' && p.estado !== 'cancelado' && (!clienteId || p.clienteId === clienteId))
+    .map(p => ({ p, falta: p.items.reduce((t, l) => t + l.total, 0) - (p.senas || []).reduce((t, x) => t + x.monto, 0) }))
+    .filter(x => x.falta > 0).sort((a, b) => a.p.ts - b.p.ts);
+}
+const listaPedidosPorPagar = (lista, conNombre) => `<ul class="list">${lista.map(x => `<li class="tap" data-act="go" data-to="pedido" data-id="${x.p.id}"><div class="grow"><b>${conNombre ? esc(DB.get('clientes', x.p.clienteId)?.nombre || 'Cliente') : 'Pedido del ' + new Date(x.p.ts).toLocaleDateString('es-CL')}</b><div class="muted small">${conNombre ? 'Pedido del ' + new Date(x.p.ts).toLocaleDateString('es-CL') + ' · ' : ''}${esc(x.p.items.map(l => M.nombreLinea(l)).join(', '))}</div></div><b class="warn">${M.fmt$(x.falta)}</b><span class="muted">›</span></li>`).join('')}</ul>`;
+
 SCREENS.fiados = () => {
   const q = (state.fBuscar || '').toLowerCase();
   const cs = DB.all('clientes').map(c => ({ c, d: deudaVista(c.id) }));
@@ -32,7 +41,9 @@ SCREENS.fiados = () => {
   html += `<div class="kpis"><div class="kpi"><div class="l">Total que nos deben</div><div class="v warn">${M.fmt$(total)}</div></div><div class="kpi"><div class="l">Clientes que deben</div><div class="v">${cs.filter(x => x.d.deuda > 0).length}</div></div></div>
     <div class="row mb"><input id="fBuscar" placeholder="Buscar cliente" value="${esc(state.fBuscar || '')}" autocomplete="off"><button class="btn primary" data-act="nuevoCliente" style="flex:none">＋ Nuevo</button></div>`;
   html += `<div class="card"><h2>Deben</h2><ul class="list">${deben.length ? deben.map(x => `<li class="tap" data-act="go" data-to="cliente" data-id="${x.c.id}"><div class="grow"><b>${esc(x.c.nombre)}</b><div class="muted small">${esc(x.c.telefono)}${x.d.pendiente ? ` · <span class="warn">avisó pago ${M.fmt$(x.d.pendiente)}</span>` : ''}</div></div><b class="warn" style="font-size:1.15rem">${M.fmt$(x.d.deuda)}</b><span class="muted">›</span></li>`).join('') : '<li class="muted">Nadie debe</li>'}</ul></div>`;
-  if (aldia.length) html += `<div class="card"><h2>Al día</h2><ul class="list">${aldia.map(x => `<li class="tap" data-act="go" data-to="cliente" data-id="${x.c.id}"><div class="grow"><b>${esc(x.c.nombre)}</b><div class="muted small">${esc(x.c.telefono)}</div></div><span class="pill ok">Al día</span><span class="muted">›</span></li>`).join('')}</ul></div>`;
+  const ppp = pedidosPorPagar().filter(x => { const c = DB.get('clientes', x.p.clienteId); return !q || (c && (c.nombre.toLowerCase().includes(q) || (c.telefono || '').includes(q))); });
+  if (ppp.length) html += `<div class="card"><h2>📋 Falta pagar en pedidos</h2><p class="muted small" style="margin-top:0">Lo que falta de pedidos que aún no se entregan. Se cobra al entregar el pedido.</p>${listaPedidosPorPagar(ppp, true)}<div class="row" style="margin-top:8px"><span class="grow muted">Total en pedidos</span><b>${M.fmt$(ppp.reduce((t, x) => t + x.falta, 0))}</b></div></div>`;
+  if (aldia.length) html += `<div class="card"><h2>Al día</h2><ul class="list">${aldia.map(x => `<li class="tap" data-act="go" data-to="cliente" data-id="${x.c.id}"><div class="grow"><b>${esc(x.c.nombre)}</b><div class="muted small">${esc(x.c.telefono)}</div></div>${pedidosPorPagar(x.c.id).length ? '<span class="pill warn">pedido por pagar</span>' : '<span class="pill ok">Al día</span>'}<span class="muted">›</span></li>`).join('')}</ul></div>`;
   return {
     title: 'Fiados', html,
     mount: app => {
@@ -70,7 +81,7 @@ SCREENS.cliente = ({ id }) => {
     <div class="card">
       <div class="row"><div class="grow"><h2 style="margin:0">${esc(c.nombre)}</h2><div class="muted">${esc(c.telefono)}${c.direccion ? ' · ' + esc(c.direccion) : ''}</div>${c.notas ? `<div class="small muted">${esc(c.notas)}</div>` : ''}</div>
       <button class="btn sm" data-act="editarCliente" data-id="${c.id}">Editar</button></div>
-      <div class="center mt"><div class="muted">Debe</div><div class="huge ${d.deuda > 0 ? 'warn' : 'ok'}">${M.fmt$(Math.max(0, d.deuda))}</div>
+      <div class="center mt"><div class="muted">${pedidosPorPagar(id).length ? 'Debe de fiado' : 'Debe'}</div><div class="huge ${d.deuda > 0 ? 'warn' : 'ok'}">${M.fmt$(Math.max(0, d.deuda))}</div>
       ${d.deuda < 0 ? `<div class="ok">Tiene saldo a favor de ${M.fmt$(-d.deuda)}</div>` : ''}
       ${d.pendiente ? `<div class="pill warn mt">Pago avisado por confirmar: ${M.fmt$(d.pendiente)}</div>` : ''}</div>
       <div class="btns mt">
@@ -81,10 +92,11 @@ SCREENS.cliente = ({ id }) => {
         ${tel ? `<a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/${tel}${d.deuda > 0 ? '?text=' + msgCobro : ''}">💬 WhatsApp</a>` : ''}
       </div>
     </div>
+    ${pedidosPorPagar(id).length ? `<div class="card"><h2>📋 Falta pagar en pedidos</h2><p class="muted small" style="margin-top:0">Se cobra al entregar el pedido.</p>${listaPedidosPorPagar(pedidosPorPagar(id), false)}</div>` : ''}
     <div class="card"><h2>Movimientos</h2><ul class="list">${mov.length ? mov.map(m => m.tipo === 'v'
       ? `<li><div class="grow"><b>${M.esDev(m.v) ? 'Devolvió' : 'Llevó fiado'}</b> <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${esc(usuarioNombre(m.v.userId))}</span><div class="small">${m.v.items.map(it => esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })) + (it.kind === 'madera' ? ` (${it.largo} m)` : '')).join(', ')}</div></div>${m.v.pagos ? `<div class="small muted">Compra de ${M.fmt$(m.v.total)} · ${M.pagoTexto(m.v, false)}</div>` : ''}<b class="${M.montoPago(m.v, 'fiado') < 0 ? 'ok' : 'warn'}">${M.montoPago(m.v, 'fiado') < 0 ? '' : '+'}${M.fmt$(M.montoPago(m.v, 'fiado'))}</b></li>`
       : `<li><div class="grow"><b>Pagó</b> ${m.a.estado === 'pendiente' && can('pagos') ? '<span class="pill warn">por confirmar</span>' : m.a.estado === 'rechazado' ? '<span class="pill bad">rechazado</span>' : ''} <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${M.PAGOS[m.a.medio]?.nombre || ''} · ${esc(usuarioNombre(m.a.userId))}</span>${m.a.nota ? `<div class="small muted">${esc(m.a.nota)}</div>` : ''}</div><b class="ok" style="${m.a.estado === 'rechazado' ? 'text-decoration:line-through;opacity:.5' : ''}">−${M.fmt$(m.a.monto)}</b>${can('admin') ? `<button class="btn sm danger" data-act="borrarAbono" data-id="${m.a.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">Sin movimientos.</li>'}</ul></div>
-    ${can('admin') && !mov.length ? `<button class="btn danger block" data-act="borrarCliente" data-id="${c.id}">Borrar cliente</button>` : ''}`;
+    ${can('admin') && !mov.length && !DB.all('pedidos').some(p => p.clienteId === id) ? `<button class="btn danger block" data-act="borrarCliente" data-id="${c.id}">Borrar cliente</button>` : ''}`;
   return { title: 'Cliente', html };
 };
 ACT.borrarCliente = d => confirmSheet('¿Borrar cliente?', 'No tiene movimientos.', 'Borrar', () => { DB.remove('clientes', d.id); go('fiados', {}, false); }, true);
