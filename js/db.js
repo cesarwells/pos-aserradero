@@ -64,8 +64,11 @@ export function put(col, rec) {
   if (!rec.id) rec.id = uid();
   delete rec._seed;
   rec._u = Date.now();
+  const k = col + '|' + rec.id, prev = db[col].get(rec.id);
+  // base = cómo estaba el registro antes de este cambio (para no pisar lo que otro celular cambió)
+  const base = outbox[k] ? outbox[k].base : (prev && !prev._seed ? prev : null);
   db[col].set(rec.id, rec);
-  outbox[col + '|' + rec.id] = { col, id: rec.id, data: rec };
+  outbox[k] = { col, id: rec.id, data: rec, base };
   persist();
   emit({ local: true, col });
   schedulePush();
@@ -114,14 +117,14 @@ let pushTimer = null;
 function schedulePush() {
   if (!syncState.enabled) return;
   clearTimeout(pushTimer);
-  pushTimer = setTimeout(push, 300);
+  pushTimer = setTimeout(tick, 300); // baja y junta antes de subir
 }
 
 async function push() {
   const cfg = cloudConfig();
   if (!cfg || syncState.pushing) return;
   const items = Object.values(outbox);
-  if (!items.length) return;
+  if (!items.length || !pulledOnce) return; // primero se baja lo de la nube, después se sube
   syncState.pushing = true;
   try {
     for (let i = 0; i < items.length; i += 200) {
@@ -136,6 +139,7 @@ async function push() {
         const k = b.col + '|' + b.id;
         // Solo se quita si no cambió mientras se subía
         if (outbox[k] && outbox[k].data._u === b.data._u) delete outbox[k];
+        else if (outbox[k]) outbox[k].base = b.data; // cambió mientras subía: lo subido es la nueva base
       }
     }
     syncState.error = null;
@@ -149,6 +153,20 @@ async function push() {
   }
 }
 
+function juntar(nube, base, local) {
+  const m = { ...nube };
+  const keys = new Set([...Object.keys(base), ...Object.keys(local)]);
+  for (const key of keys) {
+    if (key === '_u') continue;
+    if (JSON.stringify(local[key]) !== JSON.stringify(base[key])) {
+      if (key in local) m[key] = local[key]; else delete m[key];
+    }
+  }
+  m._u = Date.now();
+  return m;
+}
+
+let pulledOnce = false;
 async function pull() {
   const cfg = cloudConfig();
   if (!cfg) return;
@@ -167,7 +185,18 @@ async function pull() {
       for (const row of rows) {
         if (row.updated_at > maxSeen) maxSeen = row.updated_at;
         if (!db[row.col]) continue;
-        if (outbox[row.col + '|' + row.id]) continue; // cambio local pendiente gana
+        const ob = outbox[row.col + '|' + row.id];
+        if (ob) {
+          // Otro celular cambió el registro después de que este lo leyó: se juntan los cambios
+          // (lo que cambió aquí se pone encima de lo que está en la nube; lo demás queda como en la nube)
+          if (ob.base && row.data._u !== ob.base._u && row.data._u !== ob.data._u) {
+            const m = juntar(row.data, ob.base, ob.data);
+            db[row.col].set(row.id, m);
+            outbox[row.col + '|' + row.id] = { col: row.col, id: row.id, data: m, base: row.data };
+            changed = true;
+          }
+          continue;
+        }
         const cur = db[row.col].get(row.id);
         if (!cur || cur._u !== row.data._u || JSON.stringify(cur) !== JSON.stringify(row.data)) {
           db[row.col].set(row.id, row.data);
@@ -178,14 +207,17 @@ async function pull() {
       offset += 1000;
     }
     cursor = maxSeen;
+    pulledOnce = true;
     syncState.error = null;
     syncState.lastOk = Date.now();
     persist();
     if (changed) emit({ remote: true });
     else emit({ sync: true });
+    return true;
   } catch (e) {
     syncState.error = String(e.message || e);
     emit({ sync: true });
+    return false;
   }
 }
 
@@ -194,8 +226,8 @@ async function tick() {
   clearTimeout(pollTimer);
   if (!syncState.enabled) return;
   if (navigator.onLine) {
-    await push();
-    await pull();
+    // Siempre se baja primero: si otro celular cambió algo, se junta antes de subir
+    if (await pull()) await push();
   }
   pollTimer = setTimeout(tick, document.visibilityState === 'visible' ? 4000 : 30000);
 }

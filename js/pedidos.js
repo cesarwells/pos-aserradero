@@ -162,7 +162,7 @@ SCREENS.pedido = ({ id }) => {
   return { title: 'Pedido' + (p.num ? ' #' + p.num : ''), html };
 };
 ACT.pedidoListo = d => { const p = DB.get('pedidos', d.id); DB.put('pedidos', { ...p, estado: 'listo', listoTs: Date.now() }); render(); toast('Marcado como listo. Puedes avisarle al cliente.'); };
-ACT.pedidoPendiente = d => { const p = DB.get('pedidos', d.id); DB.put('pedidos', { ...p, estado: 'pendiente' }); render(); };
+ACT.pedidoPendiente = d => { const p = DB.get('pedidos', d.id); DB.put('pedidos', { ...p, estado: 'pendiente', reabierto: true }); render(); };
 ACT.editarPedido = d => pedidoForm(DB.get('pedidos', d.id), true);
 ACT.agregarSena = d => {
   const p = DB.get('pedidos', d.id);
@@ -330,7 +330,7 @@ ACT.pedidoLigar = d => {
           nv = { ...nv, sena: (v.sena || 0) + sena, total, ...(v.pagos ? { pagos: M.escalarPagos(v.pagos, total) } : {}) };
         }
         DB.put('ventas', nv);
-        DB.put('pedidos', { ...p, estado: 'entregado', entregadoTs: v.ts, entregadoPor: state.user, ventaId: v.id, retiros: todo ? [{ ts: Date.now(), userId: state.user, items: p.items.map((l, i) => ({ i, cantidad: l.cantidad })) }] : (p.retiros || []) });
+        DB.put('pedidos', { ...p, estado: 'entregado', reabierto: false, entregadoTs: v.ts, entregadoPor: state.user, ventaId: v.id, retiros: todo ? [{ ts: Date.now(), userId: state.user, items: p.items.map((l, i) => ({ i, cantidad: l.cantidad })) }] : (p.retiros || []) });
         closeSheet(); render(); done(`Pedido #${p.num || ''} pagado`, todo ? 'Ya se llevó todo' : 'Queda en "Pagados, falta que retiren"');
       };
       el.querySelector('#plTodo').addEventListener('click', () => ok(true));

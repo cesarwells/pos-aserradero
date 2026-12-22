@@ -116,8 +116,8 @@ function cierreAutomatico() {
   }
 }
 setInterval(cierreAutomatico, 60000);
-const ajustes = () => { ajustarCharlata(); completarCatalogo(); unirPerfiles(); cierreAutomatico(); M.numerar(); };
-setInterval(() => M.numerar(), 20000);
+const ajustes = () => { ajustarCharlata(); completarCatalogo(); unirPerfiles(); cierreAutomatico(); M.numerar(); M.repararPedidos(); };
+setInterval(() => { M.numerar(); M.repararPedidos(); }, 20000);
 ajustes(); setTimeout(ajustes, 8000);
 
 state.user = localStorage.getItem(LS_USER);
@@ -830,7 +830,7 @@ function guardarVenta(pago, clienteId = null, pagos = null) {
     if (ks.length <= 1) { pago = ks[0] || 'efectivo'; pagos = null; } // un solo medio: venta normal
   }
   const v = DB.put('ventas', M.conNumero('ventas', { ...(pagos ? { pagos } : {}), ...fechaVenta(), userId: state.user, items: state.cart, total, bruto, neto, iva, descuento, sena, pago, ...(state._recibido ? { recibido: state._recibido, vuelto: state._recibido - (pagos ? pagos.efectivo || 0 : total) } : {}), clienteId: pago === 'fiado' || (pagos && pagos.fiado) || pe ? clienteId : null, pedidoId: pe ? pe.id : null }));
-  if (pe) DB.put('pedidos', { ...pe, estado: 'entregado', entregadoTs: Date.now(), entregadoPor: state.user, ventaId: v.id });
+  if (pe) DB.put('pedidos', { ...pe, estado: 'entregado', reabierto: false, entregadoTs: Date.now(), entregadoPor: state.user, ventaId: v.id });
   if (M.montoPago(v, 'fiado')) AVISOS.fiado(v);
   if (pe) AVISOS.pedidoEntregado(pe, v);
   state.pedidoEntrega = null;

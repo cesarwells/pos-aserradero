@@ -1,7 +1,7 @@
 // Reglas del negocio: nombres, pulgadas, deudas, caja e informe.
 import * as DB from './db.js';
 
-export const VERSION = '46';
+export const VERSION = '47';
 export const LARGOS = ['3,20', '4,10', '5,10'];
 export const TIPOS = { tabla: 'Tabla', tapa: 'Tapa', palo: 'Palo' };
 export const TIPOS_PL = { tabla: 'tablas', tapa: 'tapas', palo: 'palos' };
@@ -366,6 +366,15 @@ const LS_DEV = 'pos_aserradero_dev';
 export const dispositivo = () => { let d = localStorage.getItem(LS_DEV); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem(LS_DEV, d); } return d; };
 const maxNum = col => DB.all(col, true).reduce((m, r) => Math.max(m, Number(r.num) || 0), 0);
 export function conNumero(col, rec) { return { ...rec, num: maxNum(col) + 1, dev: dispositivo() }; }
+// Pedido que ya se cobró (tiene su venta) pero quedó como pendiente por un celular desactualizado
+export function repararPedidos() {
+  const ventas = DB.all('ventas').filter(v => !v.anulada);
+  for (const p of DB.all('pedidos')) {
+    if ((p.estado !== 'pendiente' && p.estado !== 'listo') || p.reabierto) continue;
+    const v = (p.ventaId && ventas.find(x => x.id === p.ventaId)) || ventas.find(x => x.pedidoId === p.id);
+    if (v) DB.put('pedidos', { ...p, estado: 'entregado', entregadoTs: p.entregadoTs || v.ts, ventaId: v.id });
+  }
+}
 export function numerar() {
   const yo = dispositivo();
   for (const col of ['ventas', 'pedidos']) {
