@@ -628,7 +628,7 @@ ACT.correoProbar = async () => {
 ACT.correoQuitar = () => confirmSheet('¿Desactivar los avisos por correo?', '', 'Desactivar', () => { const c = DB.get('config', 'config'); DB.put('config', { ...c, correoUrl: '' }); render(); }, true);
 
 ACT.borrarPrueba = () => {
-  const cols = ['ventas', 'abonos', 'salidas', 'cajas', 'gastos', 'compras', 'pedidos', 'clientes'];
+  const cols = ['ventas', 'abonos', 'salidas', 'devprestamos', 'cajas', 'gastos', 'compras', 'pedidos', 'clientes'];
   const n = cols.reduce((t, c) => t + DB.all(c).length, 0);
   confirmSheet('¿Borrar todos los movimientos?', `Se borrarán <b>${n}</b> registros en todos los celulares. Productos, usuarios y configuración quedan igual. <b>No se puede deshacer.</b>`, 'Sí, borrar todo', () => {
     confirmSheet('¿Seguro?', 'Última confirmación.', 'Borrar definitivamente', () => {

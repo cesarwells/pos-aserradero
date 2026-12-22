@@ -7,7 +7,7 @@ const LS_OUTBOX = 'pos_aserradero_pendientes_v1';
 const LS_CURSOR = 'pos_aserradero_cursor_v1';
 const LS_CLOUD = 'pos_aserradero_nube_v1';
 
-export const COLS = ['productos', 'usuarios', 'clientes', 'ventas', 'abonos', 'salidas', 'cajas', 'gastos', 'compras', 'config', 'pedidos', 'cubicaciones', 'esperas'];
+export const COLS = ['productos', 'usuarios', 'clientes', 'ventas', 'abonos', 'salidas', 'cajas', 'gastos', 'compras', 'config', 'pedidos', 'cubicaciones', 'esperas', 'trabajadores', 'devprestamos'];
 
 const db = {};
 for (const c of COLS) db[c] = new Map();

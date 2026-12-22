@@ -131,6 +131,9 @@ export const AVISOS = {
   abono(a) {
     avisar(`Pago de fiado: ${cli(a.clienteId)} ${M.fmt$(a.monto)}`, [`${cli(a.clienteId)} pagó ${M.fmt$(a.monto)} de su deuda (${M.PAGOS[a.medio]?.nombre}).`, a.estado === 'pendiente' ? 'Falta confirmarlo en la app (Fiados → Pagos por confirmar).' : '', a.nota ? `Nota: ${a.nota}` : '', `Le queda por pagar: ${M.fmt$(Math.max(0, M.deudaCliente(a.clienteId).deuda - (a.estado === 'pendiente' ? a.monto : 0)))}`].filter(Boolean));
   },
+  devPrestamo(nombre, monto, medio, debe) {
+    avisar(`Devolución de préstamo: ${nombre} ${M.fmt$(monto)}`, [`${nombre} devolvió ${M.fmt$(monto)} (${medio === 'sueldo' ? 'descontado del sueldo' : 'en efectivo, entró a la caja'}).`, `Le queda por devolver: ${M.fmt$(Math.max(0, debe))}`]);
+  },
   salida(s) {
     avisar(`Salida de plata: ${M.MOTIVOS_SALIDA[s.motivo]?.nombre || s.motivo} ${M.fmt$(s.monto)}`, [`Se sacaron ${M.fmt$(s.monto)} de la caja.`, `Motivo: ${M.MOTIVOS_SALIDA[s.motivo]?.nombre || s.motivo}`, s.detalle ? `Detalle: ${s.detalle}` : ''].filter(Boolean));
   },

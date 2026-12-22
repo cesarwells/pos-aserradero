@@ -7,6 +7,7 @@ import { state, SCREENS, ACT, esc, $, val, num, me, can, toast, done, openSheet,
 import './screens.js';
 import './admin.js';
 import './cubicacion.js';
+import './prestamos.js';
 import { pedidoDesdeCarro, senaDe } from './pedidos.js';
 import { AVISOS, correoCierre } from './notify.js';
 import { completarCatalogo } from './catalogo.js';

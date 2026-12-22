@@ -4,6 +4,7 @@ import * as M from './model.js';
 import { state, SCREENS, ACT, esc, val, num, me, can, toast, done, openSheet, closeSheet, go, render, moneyInput, avatar, confirmSheet, copy } from './ui.js';
 import { clienteForm, elegirCliente, descuentoSheet } from './app.js';
 import { AVISOS, correoCierre } from './notify.js';
+import { prestarSheet } from './prestamos.js';
 
 const usuarioNombre = id => DB.get('usuarios', id)?.nombre || (DB.all('usuarios', true).find(u => u.id === id)?.nombre) || '¿?';
 const telWa = t => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 9 && d[0] === '9') d = '56' + d; if (d.length === 8) d = '569' + d; return d; };
@@ -178,7 +179,7 @@ ACT.editarSencillo = () => {
 ACT.salida = () => {
   openSheet('Sacar plata de la caja', `
     <p style="margin-top:0" class="muted">¿Para qué se sacó la plata?</p>
-    <div class="chips" id="saMot">${Object.entries(M.MOTIVOS_SALIDA).map(([k, x], i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${k}" style="padding:12px 14px">${x.nombre}</button>`).join('')}</div>
+    <div class="chips" id="saMot">${Object.entries(M.MOTIVOS_SALIDA).map(([k, x], i) => `<button class="${i === 0 ? 'on' : ''}" data-act="${k === 'anticipo' ? 'saPrestamo' : 'chip'}" data-v="${k}" style="padding:12px 14px">${x.nombre}</button>`).join('')}</div>
     <label>¿Cuánto?</label>${moneyInput('saMonto', '')}
     <label>Detalle o a quién <small>(opcional)</small></label><input id="saDet" placeholder="Ej: Juan, bencina camioneta…">
     <button class="btn primary block mt" id="saOk">Guardar salida</button>`, {
@@ -190,6 +191,7 @@ ACT.salida = () => {
     }),
   });
 };
+ACT.saPrestamo = () => { closeSheet(); prestarSheet(); };
 ACT.borrarSalida = d => confirmSheet('¿Borrar esta salida?', 'Se quitará del cuadre de caja.', 'Borrar', () => { DB.remove('salidas', d.id); render(); }, true);
 
 SCREENS.caja = () => {
@@ -212,6 +214,7 @@ SCREENS.caja = () => {
         <tr><td>Sencillo inicial ${!d.caja.cerrada ? '<button class="btn sm ghost" data-act="editarSencillo">cambiar</button>' : ''}</td><td class="n">${M.fmt$(d.sencillo)}</td></tr>
         <tr><td>+ Ventas en efectivo</td><td class="n">${M.fmt$(d.porPago.efectivo)}</td></tr>
         ${d.abonoEf ? `<tr><td>+ Pagos de fiado en efectivo</td><td class="n">${M.fmt$(d.abonoEf)}</td></tr>` : ''}
+        ${d.devEf ? `<tr><td>+ Devoluciones de préstamos</td><td class="n">${M.fmt$(d.devEf)}</td></tr>` : ''}
         ${d.senaEf ? `<tr><td>+ Abonos de pedidos en efectivo</td><td class="n">${M.fmt$(d.senaEf)}</td></tr>` : ''}
         <tr><td>− Salidas de plata</td><td class="n bad">${M.fmt$(d.totalSalidas)}</td></tr>
         ${d.ajuste ? `<tr><td>${d.ajuste > 0 ? '+ Sobró' : '− Faltó'} en cierres anteriores</td><td class="n ${d.ajuste < 0 ? 'bad' : ''}">${M.fmt$(Math.abs(d.ajuste))}</td></tr>` : ''}
@@ -541,6 +544,7 @@ SCREENS.mas = () => {
     ['reportes', '📊', 'Reportes', 'Semana, mes, pulgadas', can('reportes')],
     ['gastos', '🧮', 'Gastos', 'Luz, sueldos, otros', can('gastos')],
     ['compras', '🌲', 'Compras de madera', 'Trozos y proveedores', can('gastos')],
+    ['prestamos', '💸', 'Préstamos a trabajadores', 'Cuánto debe cada uno, por mes', can('prestamos')],
     ['cubicacion', '📏', 'Cubicación', 'Contar trozos y m³', can('cubicacion')],
     ['productos', '🪵', 'Productos y precios', 'Agregar y editar', can('productos')],
     ['usuarios', '👥', 'Usuarios', 'Vendedores y claves', can('admin')],
