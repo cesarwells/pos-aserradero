@@ -174,8 +174,8 @@ function renderApp() {
 }
 // El carro actual también se guarda en el celular, por si la app se recarga
 const LS_CARRO = 'pos_aserradero_carro_v1';
-try { const c = JSON.parse(localStorage.getItem(LS_CARRO) || 'null'); if (c && c.cart && c.cart.length) { state.cart = c.cart; state.conIva = !!c.conIva; state.descuento = c.descuento || 0; } } catch {}
-const guardarCarro = () => { try { localStorage.setItem(LS_CARRO, JSON.stringify({ cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0 })); } catch {} };
+try { const c = JSON.parse(localStorage.getItem(LS_CARRO) || 'null'); if (c && c.cart && c.cart.length) { state.cart = c.cart; state.conIva = !!c.conIva; state.descuento = c.descuento || 0; state.cartNombre = c.nombre || ''; } } catch {}
+const guardarCarro = () => { if (!state.cart.length) state.cartNombre = ''; try { localStorage.setItem(LS_CARRO, JSON.stringify({ cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0, nombre: state.cartNombre || '' })); } catch {} };
 window.addEventListener('pagehide', guardarCarro);
 setRender(() => { guardarCarro(); renderApp(); });
 
@@ -534,10 +534,12 @@ function franjaEspera() {
   return `<div class="espera">${l.length ? '<span class="lbl">⏸ En espera</span>' + l.map(e => `<button data-act="retomar" data-id="${e.id}"><b>${esc(e.nombre || M.hora(e.ts))}</b> ${M.fmt$(e.cart.reduce((s, x) => s + x.total, 0))}</button>`).join('') : ''}${hechas ? `<button class="ver" data-act="go" data-to="ventas">🧾 Ventas de hoy (${hechas}) ›</button>` : ''}</div>`;
 }
 function ponerEnEspera(nombre) {
-  DB.put('esperas', { ts: Date.now(), nombre: nombre || '', userId: state.user, cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0 });
-  state.cart = []; state.conIva = false; state.descuento = 0;
+  DB.put('esperas', { ts: Date.now(), nombre: nombre || state.cartNombre || '', userId: state.user, cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0 });
+  state.cart = []; state.conIva = false; state.descuento = 0; state.cartNombre = '';
 }
 ACT.enEspera = () => {
+  // Si la venta ya tiene nombre (se retomó de espera), se guarda directo sin preguntar
+  if (state.cartNombre) { const n = state.cartNombre; ponerEnEspera(n); closeSheet(); render(); return toast('Venta de ' + n + ' en espera'); }
   openSheet('Dejar en espera', `<p class="muted" style="margin-top:0">La venta queda guardada arriba para terminarla después.</p>
     <label>¿De quién es? <small>(opcional)</small></label><input id="esN" placeholder="Ej: Don Juan, camioneta roja" autocomplete="off">
     <button class="btn primary block mt" id="esOk2">⏸ Dejar en espera</button>`, {
@@ -549,7 +551,7 @@ ACT.retomar = d => {
   const e = DB.get('esperas', d.id); if (!e || e._del) return render();
   DB.remove('esperas', d.id);
   if (state.cart.length) { ponerEnEspera(''); toast('La venta que tenías quedó en espera'); }
-  state.cart = e.cart; state.conIva = e.conIva; state.descuento = e.descuento;
+  state.cart = e.cart; state.conIva = e.conIva; state.descuento = e.descuento; state.cartNombre = e.nombre || '';
   render(); ACT.verCarro();
 };
 
@@ -570,6 +572,7 @@ ACT.verCarro = () => {
   }
   const resumen = [...Object.entries(porLargo).map(([lg, g]) => `<span class="pill">${lg} m: <b>${M.fmtN(g.piezas)}</b> ${g.piezas === 1 ? 'pieza' : 'piezas'} · <b>${M.fmtN(Math.round(g.pulg * 10) / 10)}</b> pulg.</span>`), otros ? `<span class="pill">${otros} ${otros === 1 ? 'otro producto' : 'otros productos'}</span>` : ''].filter(Boolean).join(' ');
   openSheet('Lo que lleva', `
+    ${state.armandoPedido || state.pedidoEntrega ? '' : `<div class="row mb" style="gap:8px"><span class="grow">👤 ${state.cartNombre ? `Venta de <b>${esc(state.cartNombre)}</b>` : '<span class="muted">Sin nombre</span>'}</span><button class="btn sm" data-act="nombreCarro">${state.cartNombre ? 'Cambiar' : 'Ponerle nombre'}</button></div>`}
     <div class="card" style="padding:10px 12px">${state.cart.map((l, i) => `<div class="cobrolinea"><button class="grow nm" data-act="editarLinea" data-i="${i}"><b>${esc(M.nombreProducto(l))}</b>${l.kind === 'madera' ? ` · ${l.largo} m` : ''}<small>${M.fmt$(l.precio)} c/u${l.despacho ? ' + despacho ' + M.fmt$(l.despacho) : ''} · toca para cambiar</small></button><button class="q" data-act="lineaMas" data-i="${i}" data-d="-1">−</button><b class="c">${M.fmtN(l.cantidad)}</b><button class="q" data-act="lineaMas" data-i="${i}" data-d="1">+</button><b class="t">${M.fmt$(l.total)}</b></div>`).join('')}
       ${resumen ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">${resumen}</div>` : ''}
       <button class="btn sm" data-act="seguirAgregando" style="width:100%;margin-top:10px">＋ Agregar más productos</button>
@@ -583,6 +586,13 @@ ACT.verCarro = () => {
     ${desc ? `<div class="row small ok"><span class="grow">Descuento</span><b>−${M.fmt$(desc)}</b></div>` : ''}
     <div class="total-line"><span>Total</span><b>${M.fmt$(total)}</b></div>
     <div class="btns"><button class="btn danger" data-act="vaciarCarro">Borrar todo</button>${state.armandoPedido || state.pedidoEntrega ? '' : '<button class="btn" data-act="enEspera">⏸ En espera</button>'}<button class="btn ok" data-act="cobrar" style="flex:1.5">Cobrar ›</button></div>`);
+};
+ACT.nombreCarro = () => {
+  openSheet('¿De quién es la venta?', `<label>Nombre <small>(opcional)</small></label><input id="ncN" value="${esc(state.cartNombre || '')}" placeholder="Ej: Jimena, camioneta roja" autocomplete="off">
+    <button class="btn primary block mt" id="ncOk">Listo</button>`, {
+    focus: 'ncN',
+    mount: el => el.querySelector('#ncOk').addEventListener('click', () => { state.cartNombre = val('ncN').trim(); render(); ACT.verCarro(); }),
+  });
 };
 ACT.quitarLinea = d => { state.cart.splice(Number(d.i), 1); render(); volver(); };
 ACT.vaciarCarro = () => { state.cart = []; state.descuento = 0; state.conIva = false; closeSheet(); render(); };
@@ -887,9 +897,9 @@ export function elegirCliente(onPick, titulo = '¿A quién se le fía?', confirm
   };
   openSheet(titulo, `
     <button class="btn primary block mb" data-act="nuevoClienteFiado">＋ Cliente nuevo</button>
-    <input id="cBuscar" placeholder="Buscar por nombre o teléfono" autocomplete="off">
-    <ul class="list mt" id="cLista">${lista()}</ul>`, {
-    mount: el => el.querySelector('#cBuscar').addEventListener('input', () => { el.querySelector('#cLista').innerHTML = lista(); }),
+    <input id="cBuscar" placeholder="Buscar por nombre o teléfono" autocomplete="off" value="${esc(state.cartNombre || '')}">
+    <ul class="list mt" id="cLista"></ul>`, {
+    mount: el => { el.querySelector('#cLista').innerHTML = lista(); el.querySelector('#cBuscar').addEventListener('input', () => { el.querySelector('#cLista').innerHTML = lista(); }); },
   });
 }
 ACT.pickCliente = d => {
@@ -918,11 +928,11 @@ ACT.pickCliente = d => {
     });
   } else fn(c.id);
 };
-ACT.nuevoClienteFiado = () => clienteForm(null, c => state._onPick(c.id));
+ACT.nuevoClienteFiado = () => clienteForm(null, c => state._onPick(c.id), val('cBuscar') || state.cartNombre || '');
 
-export function clienteForm(c, onSave) {
+export function clienteForm(c, onSave, nombreSug = '') {
   openSheet(c ? 'Editar cliente' : 'Cliente nuevo', `
-    <label>Nombre <small>(obligatorio)</small></label><input id="clNom" value="${esc(c?.nombre)}" autocomplete="off">
+    <label>Nombre <small>(obligatorio)</small></label><input id="clNom" value="${esc(c?.nombre || nombreSug)}" autocomplete="off">
     <label>Teléfono <small>(opcional)</small></label><input id="clTel" type="tel" inputmode="tel" value="${esc(c?.telefono)}" placeholder="9 1234 5678">
     <label>Dirección <small>(opcional)</small></label><input id="clDir" value="${esc(c?.direccion)}">
     <label>Notas <small>(opcional)</small></label><input id="clNot" value="${esc(c?.notas)}">
