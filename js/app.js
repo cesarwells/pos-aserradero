@@ -959,14 +959,14 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   // Busca versiones nuevas seguido y se actualiza sola cuando no hay nada a medio hacer
   navigator.serviceWorker.register('sw.js').then(reg => {
     const revisar = () => reg.update().catch(() => {});
-    setInterval(revisar, 5 * 60000);
+    setInterval(revisar, 60000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') revisar(); });
   }).catch(() => {});
   let nueva = false;
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) nueva = true; });
   setInterval(() => {
-    if (!nueva || state.cart.length) return;
+    if (!nueva) return; // el carro se guarda en el celular y vuelve después de recargar
     // La hoja del conteo guarda todo sola: se puede actualizar y volver a abrirla.
     const conteo = !!document.getElementById('cnTot');
     if (sheetOpen() && !conteo) return;

@@ -266,7 +266,7 @@ ACT.reabrir = () => {
 // ---- Conteo rápido de billetes y monedas (se guarda en este celular para no perderlo) ----
 const DENOM = [[100000, 'Fardo $100.000', 'fardo'], [20000, '$20.000', 'b'], [10000, '$10.000', 'b'], [5000, '$5.000', 'b'], [2000, '$2.000', 'b'], [1000, '$1.000', 'b'], [500, '$500', 'm'], [100, '$100', 'm'], [50, '$50', 'm'], [10, '$10', 'm']];
 // Dibujos de los billetes y monedas (colores de cada uno; no son imágenes reales)
-const COLOR_BILLETE = { 1000: ['#3f8f3a', '#cdebc2'], 2000: ['#7a4c9c', '#dccbea'], 5000: ['#c23b6e', '#f3c9d8'], 10000: ['#2f4f9a', '#c7d1ef'], 20000: ['#d77b23', '#f7d9b8'] };
+const COLOR_BILLETE = { 1000: ['#2e7d32', '#9fd88f'], 2000: ['#7a4c9c', '#dccbea'], 5000: ['#c23b6e', '#f3c9d8'], 10000: ['#2f4f9a', '#c7d1ef'], 20000: ['#d77b23', '#f7d9b8'] };
 function dibujoPlata(v, k) {
   if (k === 'm') {
     const bi = v >= 100, ext = v === 500 ? '#d9b24a' : v === 100 ? '#bfc3c7' : '#c98a4b', inn = v === 500 ? '#c6cacd' : v === 100 ? '#d9b24a' : ext;
@@ -288,11 +288,11 @@ ACT.contarPlata = () => {
       <input id="cn${v}" type="text" inputmode="numeric" value="${c[v] || ''}" placeholder="0" style="flex:none;width:58px;text-align:center;font-size:1.2rem;font-weight:700;padding:8px 4px">
       <button class="btn" data-act="cnMas" data-v="${v}" data-d="-1" style="flex:none;width:46px;min-height:60px;font-size:1.5rem">−</button>
       <button class="btn" data-act="cnMas" data-v="${v}" data-d="1"${LP_MONEDA[v] ? ` data-lp="${LP_MONEDA[v]}"` : ''} style="flex:1;min-width:0;min-height:60px;padding:4px 8px;gap:8px;justify-content:flex-end;background:#fff;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none">${dibujoPlata(v, k)}<b style="font-size:1.15rem;white-space:nowrap">${k === 'fardo' ? 'Fardo<br>' : ''}${M.fmt$(v)}</b></button></div>`;
-  openSheet('Contar la plata', `
+  openSheet('Contar la plata', `<div class="conteo">
     <div class="total-line" style="position:sticky;top:-10px;background:var(--bg);z-index:2;margin-top:0;padding:6px 0"><span>Total contado</span><b id="cnTot">${M.fmt$(conteoTotal())}</b></div>
     <p class="muted small" style="margin:0 0 10px">Toca el billete o la moneda una vez por cada uno, o escribe cuántos hay. Si dejas presionada una moneda, suma varias de una vez: 10 de $10, 50 o 100, o 2 de $500.</p>
     ${DENOM.map(fila).join('')}
-    <div class="btns mt"><button class="btn danger" data-act="cnBorrar">Borrar conteo</button><button class="btn primary" data-act="cnUsar" style="flex:1.6;min-height:60px">Usar este total ›</button></div>`, {
+    <div class="btns mt"><button class="btn danger" data-act="cnBorrar">Borrar conteo</button><button class="btn primary" data-act="cnUsar" style="flex:1.6;min-height:60px">Usar este total ›</button></div></div>`, {
     mount: el => { el.addEventListener('input', e => { if (e.target.id && e.target.id.startsWith('cn')) guardarConteo(); }); presionLarga(el); },
   });
 };
