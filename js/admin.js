@@ -605,7 +605,7 @@ SCREENS.reportes = () => {
       ${Object.entries(gastos.reduce((m, x) => (m[x.categoria] = (m[x.categoria] || 0) + x.monto, m), {})).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${M.fmt$(v)}</td></tr>`).join('')}
       ${Object.entries(salidas.reduce((m, x) => (m[x.motivo] = (m[x.motivo] || 0) + x.monto, m), {})).map(([k, v]) => `<tr><td>Salida de caja: ${M.MOTIVOS_SALIDA[k]?.nombre || k}</td><td class="n">${M.fmt$(v)}</td></tr>`).join('')}
       ${!gastos.length && !salidas.length ? '<tr><td class="muted">Nada anotado.</td></tr>' : ''}
-    </tbody></table>${tRetiros ? `<p class="small muted">Los retiros del dueño y préstamos a trabajadores (${M.fmt$(tRetiros)}) no se cuentan como gasto.</p>` : ''}</div>
+    </tbody></table>${tRetiros ? `<p class="small muted">Los retiros del dueño y anticipos a trabajadores (${M.fmt$(tRetiros)}) no se cuentan como gasto.</p>` : ''}</div>
     <div class="card"><h2>Fiado</h2><p style="margin:0">Deuda total de clientes hoy: <b class="warn">${M.fmt$(M.deudaTotal())}</b></p></div>
     <div class="btns"><button class="btn" data-act="informeDia">📤 Ver o reenviar informe de un día</button></div>`;
   return {

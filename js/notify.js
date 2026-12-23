@@ -132,7 +132,7 @@ export const AVISOS = {
     avisar(`Pago de fiado: ${cli(a.clienteId)} ${M.fmt$(a.monto)}`, [`${cli(a.clienteId)} pagó ${M.fmt$(a.monto)} de su deuda (${M.PAGOS[a.medio]?.nombre}).`, a.estado === 'pendiente' ? 'Falta confirmarlo en la app (Fiados → Pagos por confirmar).' : '', a.nota ? `Nota: ${a.nota}` : '', `Le queda por pagar: ${M.fmt$(Math.max(0, M.deudaCliente(a.clienteId).deuda - (a.estado === 'pendiente' ? a.monto : 0)))}`].filter(Boolean));
   },
   devPrestamo(nombre, monto, medio, debe) {
-    avisar(`Devolución de préstamo: ${nombre} ${M.fmt$(monto)}`, [`${nombre} devolvió ${M.fmt$(monto)} (${medio === 'sueldo' ? 'descontado del sueldo' : 'en efectivo, entró a la caja'}).`, `Le queda por devolver: ${M.fmt$(Math.max(0, debe))}`]);
+    avisar(`Devolución de anticipo: ${nombre} ${M.fmt$(monto)}`, [`${nombre} devolvió ${M.fmt$(monto)} (${medio === 'sueldo' ? 'descontado del sueldo' : 'en efectivo, entró a la caja'}).`, `Le queda por devolver: ${M.fmt$(Math.max(0, debe))}`]);
   },
   ingreso(motivo, monto) {
     avisar(`Ingreso de plata: ${M.fmt$(monto)}`, [`Entraron ${M.fmt$(monto)} a la caja.`, `Motivo: ${motivo}`]);

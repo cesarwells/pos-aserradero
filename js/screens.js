@@ -208,7 +208,7 @@ SCREENS.caja = () => {
         <tr><td>+ Ventas en efectivo</td><td class="n">${M.fmt$(d.porPago.efectivo)}</td></tr>
         ${d.abonoEf ? `<tr><td>+ Pagos de fiado en efectivo</td><td class="n">${M.fmt$(d.abonoEf)}</td></tr>` : ''}
         ${d.senaEf ? `<tr><td>+ Abonos de pedidos en efectivo</td><td class="n">${M.fmt$(d.senaEf)}</td></tr>` : ''}
-        ${d.devEf ? `<tr><td>+ Devoluciones de préstamos</td><td class="n">${M.fmt$(d.devEf)}</td></tr>` : ''}
+        ${d.devEf ? `<tr><td>+ Devoluciones de anticipos</td><td class="n">${M.fmt$(d.devEf)}</td></tr>` : ''}
         ${d.totalIngresos ? `<tr><td>+ Otros ingresos</td><td class="n">${M.fmt$(d.totalIngresos)}</td></tr>` : ''}
         <tr><td>− Egresos y retiros</td><td class="n bad">${M.fmt$(d.totalSalidas)}</td></tr>
         ${d.ajuste ? `<tr><td>${d.ajuste > 0 ? '+ Sobró' : '− Faltó'} en cierres anteriores</td><td class="n ${d.ajuste < 0 ? 'bad' : ''}">${M.fmt$(Math.abs(d.ajuste))}</td></tr>` : ''}
@@ -544,7 +544,7 @@ SCREENS.mas = () => {
     ['movimientos', '🧮', 'Entradas y salidas', 'Todo lo que entra y sale', can('gastos')],
     ['compras', '🌲', 'Camionadas de madera', 'm³ y costo por m³', can('gastos')],
     ['clientes', '👥', 'Clientes', 'Anotar, editar y borrar', true],
-    ['prestamos', '💸', 'Préstamos a trabajadores', 'Cuánto debe cada uno, por mes', can('prestamos')],
+    ['prestamos', '💸', 'Anticipos a trabajadores', 'Cuánto debe cada uno, por mes', can('prestamos')],
     ['cubicacion', '📏', 'Cubicación', 'Contar trozos y m³', can('cubicacion')],
     ['productos', '🪵', 'Productos y precios', 'Agregar y editar', can('productos')],
     ['usuarios', '🔑', 'Usuarios', 'Vendedores y claves', can('admin')],

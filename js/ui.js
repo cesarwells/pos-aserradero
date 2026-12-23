@@ -38,7 +38,7 @@ export const PERMISOS = {
   productos: 'Agregar productos y cambiar precios',
   historial: 'Ver ventas borradas, cambios y ventas de otros días',
   cubicacion: 'Cubicación',
-  prestamos: 'Préstamos a trabajadores',
+  prestamos: 'Anticipos a trabajadores',
 };
 export function permisoBase(u, what) {
   const r = u.rol;

@@ -1,7 +1,7 @@
 // Reglas del negocio: nombres, pulgadas, deudas, caja e informe.
 import * as DB from './db.js';
 
-export const VERSION = '48';
+export const VERSION = '49';
 export const LARGOS = ['3,20', '4,10', '5,10'];
 export const TIPOS = { tabla: 'Tabla', tapa: 'Tapa', palo: 'Palo' };
 export const TIPOS_PL = { tabla: 'tablas', tapa: 'tapas', palo: 'palos' };
@@ -30,7 +30,7 @@ export const MOTIVOS_SALIDA = {
   devolucion: { nombre: 'Devolución de plata a un cliente', gasto: true },
   otro: { nombre: 'Otro', gasto: true },
   retiro: { nombre: 'Retiro del dueño', gasto: false },
-  anticipo: { nombre: 'Préstamo a trabajador', gasto: false },
+  anticipo: { nombre: 'Anticipo a trabajador', gasto: false },
 };
 export function cargarMotivos() {
   const c = DB.get('config', 'config') || {};
@@ -301,7 +301,7 @@ export function informeTexto(dia) {
   L.push(`Sencillo inicial: ${fmt$(d.sencillo)}`);
   L.push(`+ Ventas en efectivo: ${fmt$(d.porPago.efectivo)}`);
   if (d.abonoEf) L.push(`+ Pagos de fiado en efectivo: ${fmt$(d.abonoEf)}`);
-  if (d.devEf) L.push(`+ Devoluciones de préstamos: ${fmt$(d.devEf)}`);
+  if (d.devEf) L.push(`+ Devoluciones de anticipos: ${fmt$(d.devEf)}`);
   if (d.totalIngresos) L.push(`+ Otros ingresos: ${fmt$(d.totalIngresos)}`);
   if (d.senaEf) L.push(`+ Abonos de pedidos en efectivo: ${fmt$(d.senaEf)}`);
   if (d.totalSalidas) L.push(`− Salidas: ${fmt$(d.totalSalidas)}`);

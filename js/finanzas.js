@@ -88,7 +88,7 @@ export function entradasPeriodo(desde, hasta) {
   }
   for (const a of DB.all('abonos')) if (a.estado !== 'rechazado' && a.dia >= desde && a.dia <= hasta) r.push({ ts: a.ts, dia: a.dia, cat: 'Pagos de fiado', medio: a.medio, monto: a.monto, userId: a.userId, detalle: DB.get('clientes', a.clienteId)?.nombre || '' });
   for (const p of DB.all('pedidos')) for (const s of p.senas || []) if (s.dia >= desde && s.dia <= hasta) r.push({ ts: s.ts, dia: s.dia, cat: 'Abonos de pedidos', medio: s.medio, monto: s.monto, userId: s.userId, detalle: DB.get('clientes', p.clienteId)?.nombre || '' });
-  for (const x of DB.all('devprestamos')) if (x.medio === 'efectivo' && x.dia >= desde && x.dia <= hasta) r.push({ ts: x.ts, dia: x.dia, cat: 'Devoluciones de préstamos', medio: 'efectivo', monto: x.monto, userId: x.userId, detalle: DB.get('trabajadores', x.trabajadorId)?.nombre || '' });
+  for (const x of DB.all('devprestamos')) if (x.medio === 'efectivo' && x.dia >= desde && x.dia <= hasta) r.push({ ts: x.ts, dia: x.dia, cat: 'Devoluciones de anticipos', medio: 'efectivo', monto: x.monto, userId: x.userId, detalle: DB.get('trabajadores', x.trabajadorId)?.nombre || '' });
   return r.sort((a, b) => b.ts - a.ts);
 }
 
@@ -110,7 +110,7 @@ export function egresoSheet(pre = null) {
   openSheet('Anotar egreso de plata', `
     <label style="margin-top:0">¿En qué se gastó?</label>
     <div class="chips" id="egCat">${cats.map(([k, x], i) => `<button class="${(pre ? k === pre : i === 0) ? 'on' : ''}" data-act="chip" data-v="${k}" style="padding:12px 14px">${esc(x.nombre)}</button>`).join('')}
-      <button data-act="egPrestamo" style="padding:12px 14px">Préstamo a trabajador ›</button>
+      <button data-act="egPrestamo" style="padding:12px 14px">Anticipo a trabajador ›</button>
       ${admin ? '<button data-act="egCamionada" style="padding:12px 14px">Camionada de madera ›</button>' : ''}</div>
     <label>¿Cuánto?</label>${moneyInput('egMonto', '')}
     <label>Detalle <small>(opcional)</small></label><input id="egDet" placeholder="Ej: cadena motosierra, bencina camioneta…">
@@ -149,7 +149,7 @@ SCREENS.egresos = () => {
   const tPend = todo.filter(x => x.origen === 'pendiente').reduce((a, x) => a + x.monto, 0);
   const html = `
     <button class="btn primary block" data-act="egreso" style="min-height:66px;font-size:1.2rem">💸 Anotar egreso</button>
-    <div class="btns mt mb"><button class="btn" data-act="go" data-to="compras" style="flex:1">🌲 Camionadas</button><button class="btn" data-act="go" data-to="prestamos" style="flex:1">Préstamos</button><button class="btn" data-act="go" data-to="movimientos" style="flex:1">Entradas y salidas</button></div>
+    <div class="btns mt mb"><button class="btn" data-act="go" data-to="compras" style="flex:1">🌲 Camionadas</button><button class="btn" data-act="go" data-to="prestamos" style="flex:1">Anticipos</button><button class="btn" data-act="go" data-to="movimientos" style="flex:1">Entradas y salidas</button></div>
     ${segPeriodo(per, 'egPer')}
     <p class="muted" style="margin:0 4px 10px">${desde === hasta ? M.fechaLarga(desde) : `Del ${fechaCorta(desde)} al ${fechaCorta(hasta)}`}</p>
     <div class="kpis">
@@ -260,7 +260,7 @@ SCREENS.mes = () => {
       <tr><td>− Camionadas de madera${m3 ? ` (${m3txt(m3)} m³)` : ''}</td><td class="n bad">${M.fmt$(tM)}</td></tr>
       <tr><td><b>= Resultado</b></td><td class="n"><b class="${vend - tG - tM >= 0 ? 'ok' : 'bad'}">${M.fmt$(vend - tG - tM)}</b></td></tr>
     </tbody></table>
-    <p class="muted small" style="margin:8px 0 0">Plata que realmente entró: ${M.fmt$(ent)}. ${tA ? `Retiros y préstamos (aparte): ${M.fmt$(tA)}.` : ''} Fiado pendiente hoy: ${M.fmt$(M.deudaTotal())}.</p></div>
+    <p class="muted small" style="margin:8px 0 0">Plata que realmente entró: ${M.fmt$(ent)}. ${tA ? `Retiros y anticipos (aparte): ${M.fmt$(tA)}.` : ''} Fiado pendiente hoy: ${M.fmt$(M.deudaTotal())}.</p></div>
     <div class="card"><h2>Lo vendido por largo</h2>${g.bloques.length ? g.bloques.map(b => `<div class="row"><span class="grow"><b>${b.largo} m</b> · ${M.fmtN(b.piezas)} piezas</span><span>${M.fmtN(b.pulgadas)} pulg. · <b>${M.fmt$(b.total)}</b></span></div>`).join('') : '<p class="muted">Sin ventas de madera.</p>'}
       ${g.otros.length ? `<div class="muted small mt">${g.otros.map(o => esc(M.nombreLinea(o))).join(' · ')}</div>` : ''}</div>
     <div class="card"><h2>Gastos por tipo</h2>${gastos.length ? barras(agruparCat(gastos)) : '<p class="muted">Sin gastos anotados.</p>'}</div>
@@ -314,7 +314,7 @@ SCREENS.dia = () => {
   for (const a of d.abonos) L.push({ ts: a.ts, tipo: 'Pago de fiado', det: nombreC(a.clienteId), sub: (M.PAGOS[a.medio]?.nombre || a.medio) + (a.estado === 'pendiente' ? ' · por confirmar' : ''), monto: a.monto, signo: '+', cls: 'ok', quien: a.userId });
   for (const s2 of d.senas) L.push({ ts: s2.ts, tipo: 'Abono de pedido' + (s2.pedido.num ? ' #' + s2.pedido.num : ''), det: nombreC(s2.pedido.clienteId), sub: M.PAGOS[s2.medio]?.nombre || s2.medio, monto: s2.monto, signo: '+', cls: 'ok', quien: s2.userId });
   for (const x of d.ingresos) L.push({ ts: x.ts, tipo: 'Ingreso', det: x.motivo, sub: 'Entró a la caja', monto: x.monto, signo: '+', cls: 'ok', quien: x.userId, borrar: can('admin') ? `borrarIngreso" data-id="${x.id}` : '' });
-  for (const x of d.devPrestamos) L.push({ ts: x.ts, tipo: 'Devolución de préstamo', det: DB.get('trabajadores', x.trabajadorId)?.nombre || '', sub: x.medio === 'sueldo' ? 'Descontado del sueldo' : 'En efectivo', monto: x.monto, signo: x.medio === 'sueldo' ? '' : '+', cls: x.medio === 'sueldo' ? 'muted' : 'ok', quien: x.userId });
+  for (const x of d.devPrestamos) L.push({ ts: x.ts, tipo: 'Devolución de anticipo', det: DB.get('trabajadores', x.trabajadorId)?.nombre || '', sub: x.medio === 'sueldo' ? 'Descontado del sueldo' : 'En efectivo', monto: x.monto, signo: x.medio === 'sueldo' ? '' : '+', cls: x.medio === 'sueldo' ? 'muted' : 'ok', quien: x.userId });
   for (const s2 of d.salidas) L.push({ ts: s2.ts, tipo: M.MOTIVOS_SALIDA[s2.motivo]?.nombre || s2.motivo, det: s2.detalle || '', sub: 'Salió de la caja', monto: s2.monto, signo: '−', cls: 'bad', quien: s2.userId, borrar: can('admin') || s2.userId === state.user ? `egBorrarSalida" data-id="${s2.id}` : '' });
   if (can('gastos')) for (const x of salidasPeriodo(dia, dia)) if (x.col !== 'salidas' && x.origen !== 'caja') L.push({ ts: x.ts, tipo: x.cat, det: x.detalle, sub: x.origen === 'pendiente' ? 'Por pagar' : (ORIGEN[x.origen] || x.origen), monto: x.monto, signo: '−', cls: 'bad', quien: x.userId, act: `data-act="${x.col === 'compras' ? 'compra' : 'gasto'}" data-id="${x.id}"` });
   L.sort((a, b) => b.ts - a.ts);
@@ -332,7 +332,7 @@ SCREENS.dia = () => {
       <button class="btn ok" data-act="ingreso">＋ Ingreso</button>
       <button class="btn" data-act="egreso">💸 Egreso</button>
       <button class="btn" data-act="egreso" data-v="retiro">Retiro</button>
-      <button class="btn" data-act="diaPrestamo">Préstamo</button>
+      <button class="btn" data-act="diaPrestamo">Anticipo</button>
     </div>` : ''}
     <input id="diaBuscar" type="text" inputmode="numeric" placeholder="🔍 Buscar por número (venta o pedido)" autocomplete="off" style="margin-bottom:8px">
     <ul class="list card" id="diaRes" style="display:none;margin-bottom:12px"></ul>
