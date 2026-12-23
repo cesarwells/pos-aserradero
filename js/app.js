@@ -446,7 +446,7 @@ ACT.pick = d => {
   const libre = !p.precio;
   const unidad = p.kind === 'madera' ? 'piezas' : (M.UNIDADES[p.unidad] || M.UNIDADES.unidad)[1];
   const body = `
-    <div class="center muted" style="margin-top:-6px">${p.kind === 'madera' ? `Largo <b>${p.largo} m</b> · ${M.fmtN(M.pulgadasPieza(p))} ${M.pulgadasPieza(p) === 1 ? 'pulgada' : 'pulgadas'} c/u` : ''}</div>
+    <div class="center muted" style="margin-top:-6px">${p.kind === 'madera' ? `Largo <b>${p.largo} m</b> · ${M.fmtPulg(M.pulgadasPieza(p))} ${M.pulgadasPieza(p) === 1 ? 'pulgada' : 'pulgadas'} c/u` : ''}</div>
     <label class="center" style="font-size:1.1rem">¿${p.unidad === 'paquete' || p.unidad === 'saco' || p.unidad === 'lote' ? 'Cuántos' : 'Cuántas'} ${unidad}?</label>
     <div class="qty"><button data-act="qMinus">−</button><input id="qCant" type="text" inputmode="decimal" value="1"><button data-act="qPlus">+</button></div>
     <div class="quick">${(p.unidad === 'paquete' ? [1, 2, 3, 4, 5] : [5, 10, 20, 50, 100]).map(n => `<button data-act="qSet" data-n="${n}">${n}</button>`).join('')}</div>
@@ -568,7 +568,7 @@ ACT.verCarro = () => {
   const porLargo = {};
   let otros = 0;
   for (const l of state.cart) {
-    if (l.kind === 'madera') { const g = porLargo[l.largo] ||= { piezas: 0, pulg: 0 }; g.piezas += l.cantidad; g.pulg += l.pulgadas || 0; }
+    if (l.kind === 'madera') { const g = porLargo[l.largo] ||= { piezas: 0, pulg: 0 }; g.piezas += l.cantidad; g.pulg += M.pulgLinea(l); }
     else otros++;
   }
   const resumen = [...Object.entries(porLargo).map(([lg, g]) => `<span class="pill">${lg} m: <b>${M.fmtN(g.piezas)}</b> ${g.piezas === 1 ? 'pieza' : 'piezas'} · <b>${M.fmtN(Math.round(g.pulg * 10) / 10)}</b> pulg.</span>`), otros ? `<span class="pill">${otros} ${otros === 1 ? 'otro producto' : 'otros productos'}</span>` : ''].filter(Boolean).join(' ');

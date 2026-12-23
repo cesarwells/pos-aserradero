@@ -1,7 +1,7 @@
 // Reglas del negocio: nombres, pulgadas, deudas, caja e informe.
 import * as DB from './db.js';
 
-export const VERSION = '54';
+export const VERSION = '55';
 export const LARGOS = ['3,20', '4,10', '5,10'];
 export const TIPOS = { tabla: 'Tabla', tapa: 'Tapa', palo: 'Palo' };
 export const TIPOS_PL = { tabla: 'tablas', tapa: 'tapas', palo: 'palos' };
@@ -64,6 +64,7 @@ export function devuelto(v) {
   for (const d of DB.all('ventas')) if (d.devolucionDe === v.id && !d.anulada) for (const it of d.items) r[it.i] = (r[it.i] || 0) - it.cantidad;
   return r;
 }
+export const fmtPulg = v => (Math.round((Number(v) || 0) * 100) / 100).toLocaleString('es-CL', { maximumFractionDigits: 2 });
 export const fmtN = v => {
   const x = Math.round((Number(v) || 0) * 10) / 10;
   return x.toLocaleString('es-CL', { maximumFractionDigits: 1 });
@@ -86,14 +87,27 @@ export const medida = p => `${fmtN(p.grosor)}×${fmtN(p.ancho)}`;
 export function costoProducto(p) {
   if (p.costo > 0) return { v: p.costo, manual: true };
   const cfg = DB.get('config', 'config') || {}, cp = cfg.costoPulgada || {}, est = cfg.costoEstimado || {};
-  if (p.kind === 'madera' && cp[p.largo] > 0) return { v: Math.round(pulgadasPieza(p) * cp[p.largo] / 10) * 10, estimado: !!est[p.largo] };
+  if (p.kind === 'madera' && cp[p.largo] > 0) return { v: Math.round(pulgadasBrutas(p) * cp[p.largo] / 10) * 10, estimado: !!est[p.largo] };
   if (p.unidad === 'paquete' && p.pulgadasPaquete && cp['3,20'] > 0) return { v: p.pulgadasPaquete * cp['3,20'], estimado: !!est['3,20'] };
   if (p.unidad === 'pulgada' && cp['3,20'] > 0) return { v: cp['3,20'], estimado: !!est['3,20'] };
   return null;
 }
-export function pulgadasPieza(p) {
+// Pulgadas de la medida completa (grosor × ancho / 10). Se usa para el precio costo.
+export function pulgadasBrutas(p) {
   if (p.kind !== 'madera') return 0;
   return (Number(p.grosor) * Number(p.ancho)) / 10;
+}
+// Pulgadas que se cuentan (reportes, informes). La tapa tiene canto muerto: da menos madera que la tabla.
+// Tapa 1×4: primera = 1/3 de pulgada, segunda = 0,24222 (dato del aserradero, 23-12-2026).
+const FACTOR_TAPA = { primera: (1 / 3) / 0.4, segunda: 0.24222 / 0.4 };
+export function pulgadasPieza(p) {
+  const b = pulgadasBrutas(p);
+  if (p.tipo === 'tapa' && FACTOR_TAPA[p.calidad]) return b * FACTOR_TAPA[p.calidad];
+  return b;
+}
+// Pulgadas de una línea de venta o pedido (se recalcula, así vale también para ventas antiguas)
+export function pulgLinea(it) {
+  return it.kind === 'madera' ? pulgadasPieza(it) * (Number(it.cantidad) || 0) : 0;
 }
 export function nombreProducto(p, conLargo = false) {
   if (p.kind !== 'madera') return p.nombre;
@@ -218,7 +232,7 @@ export function agrupar(ventas) {
       porLargo[L] = porLargo[L] || {};
       const k = [it.tipo, it.grosor, it.ancho, it.calidad].join('|');
       const acc = porLargo[L][k] || (porLargo[L][k] = { ...it, cantidad: 0, pulgadas: 0, total: 0 });
-      acc.cantidad += it.cantidad; acc.pulgadas += it.pulgadas; acc.total += it.total;
+      acc.cantidad += it.cantidad; acc.pulgadas += pulgLinea(it); acc.total += it.total;
     } else {
       const k = it.nombre + '|' + it.unidad;
       const acc = otros[k] || (otros[k] = { ...it, cantidad: 0, total: 0 });

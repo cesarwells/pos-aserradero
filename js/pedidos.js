@@ -126,7 +126,7 @@ SCREENS.pedido = ({ id }) => {
   const ret = retirado(p);
   const falta = faltaRetirar(p);
   const pulg = {};
-  for (const l of p.items) if (l.kind === 'madera') pulg[l.largo] = (pulg[l.largo] || 0) + l.pulgadas;
+  for (const l of p.items) if (l.kind === 'madera') pulg[l.largo] = (pulg[l.largo] || 0) + M.pulgLinea(l);
   const html = `
     <div class="card">
       <div class="row"><div class="grow"><h2 style="margin:0">${esc(c?.nombre || 'Cliente')}</h2><div class="muted">${esc(c?.telefono || '')}${c?.direccion ? ' · ' + esc(c.direccion) : ''}</div></div><span class="pill ${ESTADOS[p.estado].pill}">${ESTADOS[p.estado].nombre}</span></div>

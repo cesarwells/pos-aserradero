@@ -30,7 +30,7 @@ SCREENS.productos = () => {
     <div class="card" style="padding:6px 12px"><ul class="list">${vis.length ? vis.map(p => `<li class="tap" data-act="editarProducto" data-id="${p.id}" style="${p.activo === false ? 'opacity:.45' : ''}">
       ${productSVG(p, 46)}
       <div class="grow"><b>${esc(M.nombreProducto(p))}</b> ${p.kind === 'madera' ? `<span class="pill">${p.largo} m</span>` : ''} ${p.ejemplo ? '<span class="pill warn">ejemplo</span>' : ''} ${p.activo === false ? '<span class="pill bad">oculto</span>' : ''}
-      <div class="small muted">${p.precio ? M.fmt$(p.precio) : 'Precio libre'}${p.kind === 'madera' ? ' · ' + M.fmtN(M.pulgadasPieza(p)) + ' pulg.' : (p.unidad && p.unidad !== 'unidad' ? ' por ' + M.UNIDADES[p.unidad][0] : '')}</div>${can('admin') ? margenTxt(p) : ''}</div>
+      <div class="small muted">${p.precio ? M.fmt$(p.precio) : 'Precio libre'}${p.kind === 'madera' ? ' · ' + M.fmtPulg(M.pulgadasPieza(p)) + ' pulg.' : (p.unidad && p.unidad !== 'unidad' ? ' por ' + M.UNIDADES[p.unidad][0] : '')}</div>${can('admin') ? margenTxt(p) : ''}</div>
       <button class="btn sm ${p.destacado ? 'primary' : 'ghost'}" data-act="destacar" data-id="${p.id}" aria-label="Destacar" style="font-size:1.2rem">${p.destacado ? '⭐' : '☆'}</button>
     </li>`).join('') : '<li class="muted">No hay productos aquí.</li>'}</ul></div>
     ${vis.length > 1 ? `<button class="btn block" data-act="precioMasivo">💲 Cambiar precios de varios a la vez</button>` : ''}`;
@@ -614,7 +614,7 @@ SCREENS.reportes = () => {
   for (const v of ventas) for (const it of v.items) {
     const k = (it.productoId || it.nombre) + '|' + (it.largo || '');
     const r = rank[k] || (rank[k] = { it, cant: 0, total: 0, pulg: 0 });
-    r.cant += it.cantidad; r.total += it.total; r.pulg += it.pulgadas || 0;
+    r.cant += it.cantidad; r.total += it.total; r.pulg += M.pulgLinea(it);
   }
   const top = Object.values(rank).sort((a, b) => b.cant - a.cant).slice(0, 20);
   const pers = [['hoy', 'Hoy'], ['ayer', 'Ayer'], ['semana', 'Esta semana'], ['mes', 'Este mes'], ['mesant', 'Mes pasado'], ['otro', 'Elegir fechas']];
