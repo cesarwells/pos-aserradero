@@ -1,7 +1,7 @@
 // Reglas del negocio: nombres, pulgadas, deudas, caja e informe.
 import * as DB from './db.js';
 
-export const VERSION = '58';
+export const VERSION = '60';
 export const LARGOS = ['3,20', '4,10', '5,10'];
 export const TIPOS = { tabla: 'Tabla', tapa: 'Tapa', palo: 'Palo' };
 export const TIPOS_PL = { tabla: 'tablas', tapa: 'tapas', palo: 'palos' };

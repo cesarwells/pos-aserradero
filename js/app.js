@@ -840,7 +840,7 @@ ACT.pagar = d => {
   const pe = state.pedidoEntrega ? DB.get('pedidos', state.pedidoEntrega) : null;
   if (d.m === 'efectivo' && !d.directo && aCobrar() > 0) return efectivoSheet(aCobrar());
   if (d.m === 'fiado') {
-    if (pe) return confirmSheet('Confirmar fiado', `¿Fiar el resto a <b>${esc(DB.get('clientes', pe.clienteId)?.nombre || '')}</b>?`, 'Sí, fiar', () => guardarVenta('fiado', pe.clienteId));
+    if (pe) { state._onPick = id => guardarVenta('fiado', id); state._pickConfirm = true; return ACT.pickCliente({ id: pe.clienteId }); }
     return elegirCliente(id => guardarVenta('fiado', id));
   }
   guardarVenta(d.m);
@@ -906,7 +906,8 @@ export function elegirCliente(onPick, titulo = '¿A quién se le fía?', confirm
 ACT.pickCliente = d => {
   const c = DB.get('clientes', d.id);
   const fn = state._onPick;
-  const total = state.cart.reduce((s, l) => s + l.total, 0);
+  const peP = state.pedidoEntrega ? DB.get('pedidos', state.pedidoEntrega) : null;
+  const total = Math.max(0, state.cart.reduce((s, l) => s + l.total, 0) - (peP ? senaDe(peP) : 0));
   if (state.cart.length && state._pickConfirm) {
     // Fiado: se puede elegir la fecha (si se olvidó anotar uno de otro día). Por defecto, hoy.
     const hoy = M.hoy();

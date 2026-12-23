@@ -263,11 +263,43 @@ ACT.reabrir = () => {
   });
 };
 
-ACT.cerrarDia = () => {
+// ---- Conteo rápido de billetes y monedas (se guarda en este celular para no perderlo) ----
+const DENOM = [[100000, 'Fardo $100.000', 'fardo'], [20000, '$20.000', 'b'], [10000, '$10.000', 'b'], [5000, '$5.000', 'b'], [2000, '$2.000', 'b'], [1000, '$1.000', 'b'], [500, '$500', 'm'], [100, '$100', 'm'], [50, '$50', 'm'], [10, '$10', 'm']];
+const LS_CONTEO = () => 'pos_conteo_' + M.hoy();
+const leerConteo = () => { try { return JSON.parse(localStorage.getItem(LS_CONTEO()) || '{}'); } catch { return {}; } };
+const conteoTotal = () => { const c = leerConteo(); return DENOM.reduce((a, [v]) => a + v * (Number(c[v]) || 0), 0); };
+ACT.contarPlata = () => {
+  const c = leerConteo();
+  const fila = ([v, n, k]) => `<div class="row" style="gap:8px;margin-bottom:8px">
+      <button class="btn ${k === 'fardo' ? 'primary' : k === 'b' ? 'ok' : ''}" data-act="cnMas" data-v="${v}" data-d="1" style="flex:1;min-width:0;min-height:56px;font-size:1.1rem;justify-content:flex-start">${k === 'm' ? '🪙' : k === 'fardo' ? '📦' : '💵'} ${n}</button>
+      <button class="btn" data-act="cnMas" data-v="${v}" data-d="-1" style="flex:none;width:50px;min-height:56px;font-size:1.5rem">−</button>
+      <input id="cn${v}" type="text" inputmode="numeric" value="${c[v] || ''}" placeholder="0" style="flex:none;width:64px;text-align:center;font-size:1.2rem;font-weight:700">
+      <b id="cs${v}" style="flex:none;display:inline-block;width:84px;text-align:right">${c[v] ? M.fmt$(v * c[v]) : ''}</b></div>`;
+  openSheet('Contar la plata', `
+    <div class="total-line" style="position:sticky;top:-10px;background:var(--bg);z-index:2;margin-top:0;padding:6px 0"><span>Total contado</span><b id="cnTot">${M.fmt$(conteoTotal())}</b></div>
+    <p class="muted small" style="margin:0 0 10px">Toca el billete o la moneda una vez por cada uno, o escribe cuántos hay.</p>
+    ${DENOM.map(fila).join('')}
+    <div class="btns mt"><button class="btn danger" data-act="cnBorrar">Borrar conteo</button><button class="btn primary" data-act="cnUsar" style="flex:1.6;min-height:60px">Usar este total ›</button></div>`, {
+    mount: el => el.addEventListener('input', e => { if (e.target.id && e.target.id.startsWith('cn')) guardarConteo(); }),
+  });
+};
+function guardarConteo() {
+  const c = {};
+  for (const [v] of DENOM) { const n = parseInt((document.getElementById('cn' + v)?.value || '').replace(/\D/g, ''), 10); if (n > 0) c[v] = n; const s = document.getElementById('cs' + v); if (s) s.textContent = n > 0 ? M.fmt$(v * n) : ''; }
+  localStorage.setItem(LS_CONTEO(), JSON.stringify(c));
+  const t = document.getElementById('cnTot'); if (t) t.textContent = M.fmt$(conteoTotal());
+}
+ACT.cnMas = d => { const i = document.getElementById('cn' + d.v); const n = Math.max(0, (parseInt(i.value, 10) || 0) + Number(d.d)); i.value = n || ''; guardarConteo(); };
+ACT.cnBorrar = () => { for (const [v] of DENOM) { const i = document.getElementById('cn' + v); if (i) i.value = ''; } guardarConteo(); };
+ACT.cnUsar = () => ACT.cerrarDia({ pre: conteoTotal() });
+
+ACT.cerrarDia = (dd = {}) => {
+  const pre = dd && dd.pre > 0 ? Number(dd.pre) : null;
   const d = M.datosDia(M.hoy());
   openSheet('Cerrar caja', `
     <p style="margin-top:0;font-size:1.1rem">Cuenta toda la plata en efectivo que hay en la caja y escríbela aquí.</p>
-    <label>¿Cuánta plata hay?</label>${moneyInput('ciCont', '')}
+    <label>¿Cuánta plata hay?</label>${moneyInput('ciCont', pre ?? '')}
+    <button class="btn block mt" data-act="contarPlata" style="min-height:56px">🧮 Contar billetes y monedas${conteoTotal() ? ` <small class="muted">(llevas ${M.fmt$(conteoTotal())})</small>` : ''}</button>
     <div class="card mt" id="ciRes" style="padding:12px 14px"><div class="row"><span class="grow">Debería haber</span><b>${M.fmt$(d.esperado)}</b></div><div class="row" id="ciDif"></div></div>
     <div class="card mt" style="padding:12px 14px">
       <div class="row" style="gap:10px;align-items:flex-end">
@@ -278,9 +310,10 @@ ACT.cerrarDia = () => {
     </div>
     <button class="btn primary block mt" id="ciOk" style="min-height:64px">Cerrar caja</button>
     <p class="muted small center" style="margin-bottom:0">Si después llega alguien, la puedes abrir de nuevo.</p>`, {
-    focus: 'ciCont',
+    focus: pre ? null : 'ciCont',
     mount: el => {
       const i = el.querySelector('#ciCont');
+      if (pre) setTimeout(() => i.dispatchEvent(new Event('input', { bubbles: true })), 0);
       const upd = () => {
         const v = num('ciCont');
         const box = el.querySelector('#ciDif');
@@ -312,6 +345,7 @@ ACT.cerrarDia = () => {
         if (lleva) AVISOS.salida(DB.put('salidas', { ts, dia: M.hoy(), motivo: 'retiro', monto: lleva, detalle: 'Se llevó al cerrar caja', userId: state.user }));
         const c = DB.get('cajas', M.hoy());
         const cierre = { ts, por: state.user, contado: v, seLleva: lleva, queda: v - lleva, esperado: d.esperado, diferencia: v - d.esperado };
+        localStorage.removeItem(LS_CONTEO()); // el conteo ya se usó
         DB.put('cajas', { ...c, cerrada: true, auto: false, conteo: v - lleva, cerradaPor: state.user, tsCierre: ts, correoCierre: true, cierres: [...(c.cierres || []), cierre] });
         correoCierre(M.hoy()).catch(e => console.error(e));
         closeSheet();
