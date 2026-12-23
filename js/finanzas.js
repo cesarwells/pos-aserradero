@@ -223,6 +223,42 @@ SCREENS.movimientos = () => {
 ACT.mvPer = d => { state.mvPer = d.v; render(); };
 
 // ---------- Reporte del mes (con meta) ----------
+// Meta del mes = gastos del negocio + camionadas (la misma cuenta del Reporte del mes)
+export function metaDelMes(desde, hasta) {
+  const sal = salidasPeriodo(desde, hasta);
+  return sal.filter(x => x.gasto).reduce((a, x) => a + x.monto, 0);
+}
+const diaTrabajo = d => d.getDay() !== 0; // lunes a sábado
+// Meta de hoy: lo que falta para la meta del mes, repartido en los días de trabajo que quedan (hoy incluido).
+// Se calcula con lo anotado hasta ayer, así no se mueve durante el día.
+export function metaHoy() {
+  const hoyD = new Date(), hoy = M.hoy(hoyD), mes = hoy.slice(0, 7);
+  const desde = mes + '-01', ayer = M.hoy(new Date(hoyD.getFullYear(), hoyD.getMonth(), hoyD.getDate() - 1));
+  const finMes = new Date(hoyD.getFullYear(), hoyD.getMonth() + 1, 0);
+  const ant = rangoDe('mesant');
+  const metaAnt = metaDelMes(ant[0], ant[1]);
+  const hastaAyer = ayer >= desde ? metaDelMes(desde, ayer) : 0;
+  // Al empezar el mes hay pocos gastos anotados: se usa el mes pasado como piso
+  const meta = Math.max(hastaAyer, metaAnt);
+  const vendAntes = DB.all('ventas').filter(v => !v.anulada && v.dia >= desde && v.dia < hoy).reduce((a, v) => a + v.total, 0);
+  let quedan = 0;
+  for (let d = new Date(hoyD.getFullYear(), hoyD.getMonth(), hoyD.getDate()); d <= finMes; d.setDate(d.getDate() + 1)) if (diaTrabajo(d)) quedan++;
+  const falta = Math.max(0, meta - vendAntes);
+  const metaDia = quedan ? Math.ceil(falta / quedan / 1000) * 1000 : falta;
+  const aprox = !metaAnt || Number(hoy.slice(8)) < 10;
+  return { meta, metaDia, quedan, vendAntes, aprox, hayDatos: meta > 0 };
+}
+function metaHoyCard() {
+  const m = metaHoy();
+  if (!m.hayDatos) return '';
+  const hoy = M.hoy();
+  const vendHoy = DB.all('ventas').filter(v => !v.anulada && v.dia === hoy).reduce((a, v) => a + v.total, 0);
+  const falta = Math.max(0, m.metaDia - vendHoy), pct = m.metaDia ? Math.min(100, Math.round(vendHoy / m.metaDia * 100)) : 100;
+  return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">🎯 Meta de hoy${m.aprox ? ' <span class="muted small">(aproximada)</span>' : ''}</h2><b style="font-size:1.3rem">${M.fmt$(m.metaDia)}</b></div>
+    <div style="height:12px;background:#eee6da;border-radius:6px;margin:10px 0 6px;overflow:hidden"><div style="height:100%;width:${pct}%;background:${pct >= 100 ? 'var(--ok, #2f6b3b)' : 'var(--saw, #e2a72e)'}"></div></div>
+    <div class="row small"><span class="grow">Llevamos <b>${M.fmt$(vendHoy)}</b></span>${falta ? `<span>Faltan <b class="warn">${M.fmt$(falta)}</b></span>` : '<b class="ok">¡Meta cumplida! 🎉</b>'}</div>
+    <p class="muted small" style="margin:6px 0 0">Sale de los gastos y camionadas del mes, repartido en los ${m.quedan} días de trabajo que quedan (lunes a sábado).</p></div>`;
+}
 SCREENS.mes = () => {
   if (!can('reportes')) return { title: 'Reporte del mes', html: '' };
   const mes = state.rmMes || M.hoy().slice(0, 7);
@@ -285,6 +321,8 @@ export function opcionesCubicacion(sel) {
 
 // ---------- Ingreso de plata a la caja (que no es venta) ----------
 export function ingresoSheet() {
+  const cj = DB.get('cajas', M.hoy());
+  if (cj && cj.cerrada) return confirmSheet('La caja está cerrada', 'Para que el ingreso entre a la caja de hoy, primero ábrela de nuevo.', 'Abrir la caja de nuevo', () => ACT.reabrir());
   openSheet('Ingreso de plata', `
     <label style="margin-top:0">¿Qué plata entró?</label>
     <div class="chips" id="inMot">${['Se puso sencillo', 'Devolución de un proveedor', 'Préstamo al negocio', 'Otro ingreso'].map((x, i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${x}" style="padding:12px 14px">${x}</button>`).join('')}</div>
@@ -336,6 +374,7 @@ SCREENS.dia = () => {
       <div class="kpi"><div class="l">Vendido ${dia === hoy ? 'hoy' : ''}</div><div class="v">${M.fmt$(d.total)}</div><div class="small muted">${M.nVentas(d.ventas)} ventas</div></div>
       <div class="kpi"><div class="l">Entró / salió</div><div class="small">Entró <b class="ok">${M.fmt$(entro)}</b></div><div class="small">Salió <b class="bad">${M.fmt$(salio)}</b></div></div>
     </div>
+    ${dia === hoy && can('admin') ? metaHoyCard() : ''}
     ${deberiaHaberCard(d)}
     ${dia === hoy ? `<div class="movgrid">
       <button class="btn ok" data-act="ingreso">＋ Ingreso</button>
