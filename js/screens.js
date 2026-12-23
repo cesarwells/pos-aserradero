@@ -265,16 +265,27 @@ ACT.reabrir = () => {
 
 // ---- Conteo rápido de billetes y monedas (se guarda en este celular para no perderlo) ----
 const DENOM = [[100000, 'Fardo $100.000', 'fardo'], [20000, '$20.000', 'b'], [10000, '$10.000', 'b'], [5000, '$5.000', 'b'], [2000, '$2.000', 'b'], [1000, '$1.000', 'b'], [500, '$500', 'm'], [100, '$100', 'm'], [50, '$50', 'm'], [10, '$10', 'm']];
+// Dibujos de los billetes y monedas (colores de cada uno; no son imágenes reales)
+const COLOR_BILLETE = { 1000: ['#3f8fc0', '#bfe0f2'], 2000: ['#7a4c9c', '#dccbea'], 5000: ['#c23b6e', '#f3c9d8'], 10000: ['#2f4f9a', '#c7d1ef'], 20000: ['#d77b23', '#f7d9b8'] };
+function dibujoPlata(v, k) {
+  if (k === 'm') {
+    const bi = v >= 100, ext = v === 500 ? '#d9b24a' : v === 100 ? '#bfc3c7' : '#c98a4b', inn = v === 500 ? '#c6cacd' : v === 100 ? '#d9b24a' : ext;
+    return `<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="${ext}" stroke="#00000033"/>${bi ? `<circle cx="20" cy="20" r="12" fill="${inn}"/>` : '<circle cx="20" cy="20" r="14" fill="none" stroke="#00000022"/>'}<text x="20" y="24.5" font-size="${v >= 100 ? 11 : 12}" font-weight="700" text-anchor="middle" fill="#3a2a10">${v}</text></svg>`;
+  }
+  const b = (x, y, col) => `<g transform="translate(${x},${y})"><rect width="64" height="32" rx="3" fill="${col[1]}" stroke="${col[0]}" stroke-width="1.5"/><rect x="4" y="4" width="18" height="24" rx="2" fill="${col[0]}" opacity=".55"/><circle cx="44" cy="16" r="11" fill="#ffffff66"/><text x="44" y="20" font-size="11" font-weight="800" text-anchor="middle" fill="${col[0]}">${v >= 1000 ? v / 1000 + 'mil' : v}</text></g>`;
+  if (k === 'fardo') { const col = COLOR_BILLETE[20000]; return `<svg width="70" height="46" viewBox="0 0 70 46" aria-hidden="true"><g transform="translate(3,12)"><rect width="64" height="32" rx="3" fill="${COLOR_BILLETE[10000][1]}" stroke="${COLOR_BILLETE[10000][0]}"/></g><g transform="translate(1.5,6)"><rect width="64" height="32" rx="3" fill="${col[1]}" stroke="${col[0]}"/></g><g transform="translate(0,0)"><rect width="64" height="32" rx="3" fill="${col[1]}" stroke="${col[0]}" stroke-width="1.5"/><rect x="26" y="0" width="12" height="32" fill="#8a5a2b"/><text x="32" y="20" font-size="8" font-weight="800" text-anchor="middle" fill="#fff">100</text></g></svg>`; }
+  return `<svg width="66" height="34" viewBox="0 0 66 34" aria-hidden="true">${b(1, 1, COLOR_BILLETE[v])}</svg>`;
+}
 const LS_CONTEO = () => 'pos_conteo_' + M.hoy();
 const leerConteo = () => { try { return JSON.parse(localStorage.getItem(LS_CONTEO()) || '{}'); } catch { return {}; } };
 const conteoTotal = () => { const c = leerConteo(); return DENOM.reduce((a, [v]) => a + v * (Number(c[v]) || 0), 0); };
 ACT.contarPlata = () => {
   const c = leerConteo();
-  const fila = ([v, n, k]) => `<div class="row" style="gap:8px;margin-bottom:8px">
-      <button class="btn ${k === 'fardo' ? 'primary' : k === 'b' ? 'ok' : ''}" data-act="cnMas" data-v="${v}" data-d="1" style="flex:1;min-width:0;min-height:56px;font-size:1.1rem;justify-content:flex-start">${k === 'm' ? '🪙' : k === 'fardo' ? '📦' : '💵'} ${n}</button>
-      <button class="btn" data-act="cnMas" data-v="${v}" data-d="-1" style="flex:none;width:50px;min-height:56px;font-size:1.5rem">−</button>
-      <input id="cn${v}" type="text" inputmode="numeric" value="${c[v] || ''}" placeholder="0" style="flex:none;width:64px;text-align:center;font-size:1.2rem;font-weight:700">
-      <b id="cs${v}" style="flex:none;display:inline-block;width:84px;text-align:right">${c[v] ? M.fmt$(v * c[v]) : ''}</b></div>`;
+  const fila = ([v, n, k]) => `<div class="row" style="gap:6px;margin-bottom:8px">
+      <b id="cs${v}" style="flex:none;display:inline-block;width:76px;text-align:left;font-size:.95rem">${c[v] ? M.fmt$(v * c[v]) : ''}</b>
+      <input id="cn${v}" type="text" inputmode="numeric" value="${c[v] || ''}" placeholder="0" style="flex:none;width:58px;text-align:center;font-size:1.2rem;font-weight:700;padding:8px 4px">
+      <button class="btn" data-act="cnMas" data-v="${v}" data-d="-1" style="flex:none;width:46px;min-height:60px;font-size:1.5rem">−</button>
+      <button class="btn" data-act="cnMas" data-v="${v}" data-d="1" style="flex:1;min-width:0;min-height:60px;padding:4px 8px;gap:8px;justify-content:flex-end;background:#fff">${dibujoPlata(v, k)}<b style="font-size:1.15rem;white-space:nowrap">${k === 'fardo' ? 'Fardo<br>' : ''}${M.fmt$(v)}</b></button></div>`;
   openSheet('Contar la plata', `
     <div class="total-line" style="position:sticky;top:-10px;background:var(--bg);z-index:2;margin-top:0;padding:6px 0"><span>Total contado</span><b id="cnTot">${M.fmt$(conteoTotal())}</b></div>
     <p class="muted small" style="margin:0 0 10px">Toca el billete o la moneda una vez por cada uno, o escribe cuántos hay.</p>
