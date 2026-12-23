@@ -455,6 +455,7 @@ ACT.pick = d => {
     ${(p.precios || []).length ? `<div class="quick">${p.precios.map(v => `<button data-act="qPrecioSet" data-v="${v}">${M.fmt$(v)}</button>`).join('')}</div>` : ''}
     ${p.despacho ? `<label class="row" style="font-weight:600"><input type="checkbox" id="qDesp" style="width:28px;height:28px"> Con despacho</label><div id="qDespBox" class="hidden">${moneyInput('qDespMonto', p.costoDespacho || '', 'Costo del despacho')}</div>` : ''}
     <div class="total-line"><span>Total</span><b id="qTotal">${M.fmt$(p.precio || 0)}</b></div>
+    ${state.cart.length ? `<div class="row" style="justify-content:flex-end;gap:6px;margin:-4px 2px 10px;font-size:1.05rem"><span class="muted">Total de la venta (${state.cart.length + 1} productos):</span><b id="qTotalVenta">${M.fmt$(state.cart.reduce((a, l) => a + (l.total || 0), 0) + (p.precio || 0))}</b></div>` : ''}
     <div class="btns">
       <button class="btn" data-act="qAdd" style="flex:1">＋ Agregar otra cosa</button>
       <button class="btn ${state.armandoPedido ? 'primary' : 'ok'}" data-act="qCobrar" style="flex:1.3">${state.armandoPedido ? '📋 Guardar pedido' : 'Cobrar ›'}</button>
@@ -469,6 +470,8 @@ ACT.pick = d => {
         const pr = num('qPrecio') || 0;
         const desp = el.querySelector('#qDesp')?.checked ? (num('qDespMonto') || 0) : 0;
         el.querySelector('#qTotal').textContent = M.fmt$(cant * pr + desp);
+        const tv = el.querySelector('#qTotalVenta');
+        if (tv) tv.textContent = M.fmt$(state.cart.reduce((a, l) => a + (l.total || 0), 0) + cant * pr + desp);
       };
       el.addEventListener('input', upd);
       el.addEventListener('change', e => {
