@@ -24,16 +24,42 @@ SCREENS.productos = () => {
     </div>
     <button class="btn ghost block sm mb" data-act="cargarCatalogo">🪵 Cargar productos del aserradero (solo agrega los que falten)</button>
     ${ejemplos ? `<div class="banner warn"><span>🧪</span><div class="grow">Hay ${ejemplos} productos de ejemplo.</div><button class="btn sm danger" data-act="borrarEjemplos">Borrar ejemplos</button></div>` : ''}
+    ${can('admin') ? costoCard() : ''}
     <div class="seg">${[['todos', 'Todos'], ...M.LARGOS.map(l => [l, l + ' m']), ['otros', 'Otros']].map(([k, n]) => `<button class="${f === k ? 'on' : ''}" data-act="prodFiltro" data-v="${k}">${n}</button>`).join('')}</div>
     <p class="muted small" style="margin:0 4px 8px">⭐ = aparece en "Más vendidos" siempre. Toca un producto para cambiar precio o datos.</p>
     <div class="card" style="padding:6px 12px"><ul class="list">${vis.length ? vis.map(p => `<li class="tap" data-act="editarProducto" data-id="${p.id}" style="${p.activo === false ? 'opacity:.45' : ''}">
       ${productSVG(p, 46)}
       <div class="grow"><b>${esc(M.nombreProducto(p))}</b> ${p.kind === 'madera' ? `<span class="pill">${p.largo} m</span>` : ''} ${p.ejemplo ? '<span class="pill warn">ejemplo</span>' : ''} ${p.activo === false ? '<span class="pill bad">oculto</span>' : ''}
-      <div class="small muted">${p.precio ? M.fmt$(p.precio) : 'Precio libre'}${p.kind === 'madera' ? ' · ' + M.fmtN(M.pulgadasPieza(p)) + ' pulg.' : (p.unidad && p.unidad !== 'unidad' ? ' por ' + M.UNIDADES[p.unidad][0] : '')}</div></div>
+      <div class="small muted">${p.precio ? M.fmt$(p.precio) : 'Precio libre'}${p.kind === 'madera' ? ' · ' + M.fmtN(M.pulgadasPieza(p)) + ' pulg.' : (p.unidad && p.unidad !== 'unidad' ? ' por ' + M.UNIDADES[p.unidad][0] : '')}</div>${can('admin') ? margenTxt(p) : ''}</div>
       <button class="btn sm ${p.destacado ? 'primary' : 'ghost'}" data-act="destacar" data-id="${p.id}" aria-label="Destacar" style="font-size:1.2rem">${p.destacado ? '⭐' : '☆'}</button>
     </li>`).join('') : '<li class="muted">No hay productos aquí.</li>'}</ul></div>
     ${vis.length > 1 ? `<button class="btn block" data-act="precioMasivo">💲 Cambiar precios de varios a la vez</button>` : ''}`;
   return { title: 'Productos y precios', html };
+};
+// Precio costo: solo administradores. Los valores por pulgada se guardan en la configuración (no en el código).
+function margenTxt(p) {
+  const c = M.costoProducto(p);
+  if (!c) return '';
+  const g = (p.precio || 0) - c.v;
+  return `<div class="small">Costo ${M.fmt$(c.v)}${c.manual ? ' (a mano)' : c.estimado ? ' (estimado)' : ''}${p.precio ? ` · <b class="${g >= 0 ? 'ok' : 'bad'}">${g >= 0 ? 'ganas ' : 'pierdes '}${M.fmt$(Math.abs(g))}</b> <span class="muted">(${Math.round(g / p.precio * 100)}%)</span>` : ''}</div>`;
+}
+function costoCard() {
+  const cfg = DB.get('config', 'config') || {}, cp = cfg.costoPulgada || {}, est = cfg.costoEstimado || {};
+  const prods = DB.all('productos').filter(p => p.activo !== false && p.precio > 0);
+  const pierden = prods.filter(p => { const c = M.costoProducto(p); return c && c.v > p.precio; }).length;
+  return `<details class="card" ${M.LARGOS.some(l => cp[l]) ? '' : 'open'}><summary style="cursor:pointer;font-weight:700">💰 Precio costo por pulgada <span class="muted small">(sin IVA · solo lo ven administradores)</span></summary>
+    <p class="muted small">El costo de cada pieza = pulgadas × este valor. Cambias el valor y se recalculan todos. No cambia ningún precio de venta.</p>
+    ${M.LARGOS.map(l => `<div class="row" style="gap:8px;margin-bottom:8px"><b style="width:64px">${l} m</b><div class="grow">${moneyInput('cp' + l.replace(',', ''), cp[l] || '')}</div><label class="row small" style="gap:4px;font-weight:600"><input type="checkbox" id="ce${l.replace(',', '')}" ${est[l] ? 'checked' : ''} style="width:22px;height:22px"> estimado</label></div>`).join('')}
+    <button class="btn primary block" data-act="guardarCostoPulgada">Guardar precio costo</button>
+    ${pierden ? `<p class="small bad" style="margin:8px 0 0">${pierden} ${pierden === 1 ? 'producto se vende' : 'productos se venden'} bajo el costo.</p>` : ''}
+  </details>`;
+}
+ACT.guardarCostoPulgada = () => {
+  const cfg = DB.get('config', 'config') || { id: 'config' };
+  const costoPulgada = {}, costoEstimado = {};
+  for (const l of M.LARGOS) { const k = l.replace(',', ''); costoPulgada[l] = num('cp' + k) || 0; costoEstimado[l] = !!document.getElementById('ce' + k)?.checked; }
+  DB.put('config', { ...cfg, id: 'config', costoPulgada, costoEstimado });
+  render(); toast('Precio costo guardado');
 };
 ACT.prodFiltro = d => { state.prodFiltro = d.v; render(); };
 ACT.destacar = (d, el, ev) => {
@@ -121,19 +147,26 @@ ACT.editarProducto = d => {
     <label>Largo</label><div class="chips" id="epL">${M.LARGOS.map(l => `<button class="${p.largo === l ? 'on' : ''}" data-act="chip" data-v="${l}">${l} m</button>`).join('')}</div>
     <label>Calidad</label><div class="chips" id="epC">${[['primera', 'De primera'], ['segunda', 'Segunda'], ['', 'Sin calidad']].map(([k, n]) => `<button class="${(p.calidad || '') === k ? 'on' : ''}" data-act="chip" data-v="${k}">${n}</button>`).join('')}</div>
     <label>Precio por pieza</label>${moneyInput('epP', p.precio || '', 'Vacío = se escribe al vender')}
+    ${costoCampo(p)}
     ${prodFlags(p)}
     <div class="btns mt"><button class="btn danger" id="epDel">Borrar</button><button class="btn primary" id="epOk" style="flex:2">Guardar</button></div>`, {
     mount: el => {
       el.querySelector('#epOk').addEventListener('click', () => {
         const g = num('epG'), a = num('epA');
         if (!(g > 0 && a > 0)) return toast('Revisa la medida');
-        DB.put('productos', { ...p, tipo: el.querySelector('#epTipo .on').dataset.v, grosor: g, ancho: a, largo: el.querySelector('#epL .on').dataset.v, calidad: el.querySelector('#epC .on').dataset.v, precio: num('epP') || 0, ...readFlags(el) });
+        DB.put('productos', { ...p, tipo: el.querySelector('#epTipo .on').dataset.v, grosor: g, ancho: a, largo: el.querySelector('#epL .on').dataset.v, calidad: el.querySelector('#epC .on').dataset.v, precio: num('epP') || 0, ...leerCosto(), ...readFlags(el) });
         closeSheet(); render(); toast('Guardado');
       });
       el.querySelector('#epDel').addEventListener('click', () => borrarProd(p));
     },
   });
 };
+function costoCampo(p) {
+  if (!can('admin')) return '';
+  const auto = M.costoProducto({ ...p, costo: 0 });
+  return `<label>Precio costo a mano <small>(opcional · vacío = ${auto ? 'automático ' + M.fmt$(auto.v) : 'sin costo'})</small></label>${moneyInput('epCosto', p.costo || '', auto ? 'Automático' : 'Sin costo')}`;
+}
+function leerCosto() { return can('admin') && document.getElementById('epCosto') ? { costo: num('epCosto') || 0 } : {}; }
 function prodFlags(p) {
   return `<label class="row" style="font-weight:600"><input type="checkbox" id="pfDest" ${p.destacado ? 'checked' : ''} style="width:26px;height:26px"> ⭐ Mostrar siempre en "Más vendidos"</label>
     <label class="row" style="font-weight:600"><input type="checkbox" id="pfAcab" ${p.acabando ? 'checked' : ''} style="width:26px;height:26px"> ⚠️ Se está acabando</label>
@@ -156,6 +189,7 @@ ACT.editarOtro = d => {
     <label>Se vende por</label><div class="chips" id="eoU">${Object.entries(M.UNIDADES).map(([k, n]) => `<button class="${p.unidad === k ? 'on' : ''}" data-act="chip" data-v="${k}">${n[0]}</button>`).join('')}</div>
     <label>Precio <small>(vacío = se escribe al vender, ej. lampazo por lote)</small></label>${moneyInput('eoP', p.precio || '', 'Precio libre')}
     <label class="row" style="font-weight:600"><input type="checkbox" id="eoD" ${p.despacho ? 'checked' : ''} style="width:26px;height:26px"> Puede llevar despacho (costo extra)</label>
+    ${costoCampo(p)}
     <div id="eoDB" class="${p.despacho ? '' : 'hidden'}"><label>Costo normal del despacho <small>(se puede cambiar al vender)</small></label>${moneyInput('eoDC', p.costoDespacho || '')}</div>
     ${prodFlags(p)}
     <div class="btns mt">${p.id ? '<button class="btn danger" id="eoDel">Borrar</button>' : ''}<button class="btn primary" id="eoOk" style="flex:2">Guardar</button></div>`, {
@@ -165,7 +199,7 @@ ACT.editarOtro = d => {
       el.querySelector('#eoOk').addEventListener('click', () => {
         const nombre = val('eoN');
         if (!nombre) return toast('Escribe el nombre');
-        DB.put('productos', { ...p, nombre, icono: el.querySelector('#eoI .on')?.dataset.v || 'generico', unidad: el.querySelector('#eoU .on')?.dataset.v || 'unidad', precio: num('eoP') || 0, despacho: el.querySelector('#eoD').checked, costoDespacho: num('eoDC') || 0, ...readFlags(el) });
+        DB.put('productos', { ...p, nombre, icono: el.querySelector('#eoI .on')?.dataset.v || 'generico', unidad: el.querySelector('#eoU .on')?.dataset.v || 'unidad', precio: num('eoP') || 0, ...leerCosto(), despacho: el.querySelector('#eoD').checked, costoDespacho: num('eoDC') || 0, ...readFlags(el) });
         closeSheet(); render(); toast('Guardado');
       });
       el.querySelector('#eoDel')?.addEventListener('click', () => borrarProd(p));

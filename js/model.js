@@ -1,7 +1,7 @@
 // Reglas del negocio: nombres, pulgadas, deudas, caja e informe.
 import * as DB from './db.js';
 
-export const VERSION = '53';
+export const VERSION = '54';
 export const LARGOS = ['3,20', '4,10', '5,10'];
 export const TIPOS = { tabla: 'Tabla', tapa: 'Tapa', palo: 'Palo' };
 export const TIPOS_PL = { tabla: 'tablas', tapa: 'tapas', palo: 'palos' };
@@ -81,6 +81,16 @@ export function fechaLarga(dia) {
 export const hora = ts => new Date(ts).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
 
 export const medida = p => `${fmtN(p.grosor)}×${fmtN(p.ancho)}`;
+// Precio costo (solo informativo, admin). Valores por pulgada en config.costoPulgada (los escribe el usuario);
+// un producto puede tener su costo a mano (p.costo).
+export function costoProducto(p) {
+  if (p.costo > 0) return { v: p.costo, manual: true };
+  const cfg = DB.get('config', 'config') || {}, cp = cfg.costoPulgada || {}, est = cfg.costoEstimado || {};
+  if (p.kind === 'madera' && cp[p.largo] > 0) return { v: Math.round(pulgadasPieza(p) * cp[p.largo] / 10) * 10, estimado: !!est[p.largo] };
+  if (p.unidad === 'paquete' && p.pulgadasPaquete && cp['3,20'] > 0) return { v: p.pulgadasPaquete * cp['3,20'], estimado: !!est['3,20'] };
+  if (p.unidad === 'pulgada' && cp['3,20'] > 0) return { v: cp['3,20'], estimado: !!est['3,20'] };
+  return null;
+}
 export function pulgadasPieza(p) {
   if (p.kind !== 'madera') return 0;
   return (Number(p.grosor) * Number(p.ancho)) / 10;
