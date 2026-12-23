@@ -78,13 +78,18 @@ ACT.closeOverlay = () => { document.getElementById('overlay').innerHTML = ''; };
 let sheetStack = [];
 export function openSheet(title, body, opts = {}) {
   const el = document.getElementById('sheet');
+  // Si ya hay una hoja abierta (ej. al tocar − o +), se cambia el contenido sin animación ni salto
+  const prev = el.querySelector('.sheet');
+  const mismo = prev && sheetStack.length && sheetStack[sheetStack.length - 1].title === title;
+  const scroll = mismo ? prev.scrollTop : 0;
   sheetStack.push({ title, body, opts });
-  el.innerHTML = iconize(`<div class="sheet-wrap" data-act="sheetBg"><div class="sheet" role="dialog" aria-label="${esc(title)}">
+  el.innerHTML = iconize(`<div class="sheet-wrap${prev ? ' sin-anim' : ''}" data-act="sheetBg"><div class="sheet" role="dialog" aria-label="${esc(title)}">
     <div class="grip"></div>
     <div class="sheet-head">${opts.icon || ''}<h2 class="grow">${title}</h2><button class="x" data-act="closeSheet" aria-label="Cerrar">✕</button></div>
     ${body}
   </div></div>`);
   document.body.style.overflow = 'hidden';
+  if (scroll) el.querySelector('.sheet').scrollTop = scroll;
   if (opts.focus) setTimeout(() => { const f = document.getElementById(opts.focus); if (f) { f.focus(); if (f.select) f.select(); } }, 220);
   if (opts.mount) opts.mount(el.firstElementChild);
 }
