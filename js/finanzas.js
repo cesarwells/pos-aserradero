@@ -13,6 +13,7 @@ import { state, SCREENS, ACT, esc, val, num, can, toast, done, openSheet, closeS
 import { AVISOS } from './notify.js';
 import { prestarSheet } from './prestamos.js';
 import { totales as totalesCub } from './cubicacion.js';
+import { sueldosPeriodo, sueldosEnEgresos } from './costos.js';
 
 // Cuánta plata debería haber por cada medio (mismo cálculo que la caja)
 export function deberiaHaberCard(d, sinEfectivo = false) {
@@ -77,6 +78,9 @@ export function salidasPeriodo(desde, hasta) {
     if (x.dia < desde || x.dia > hasta) continue;
     r.push({ ts: x.ts, dia: x.dia, cat: 'Entregas a trabajadores', gasto: true, monto: x.total, origen: 'afuera', detalle: `${M.fmtN(x.cantidad)} ${x.nombre}${x.trabajadorId ? ' · ' + (DB.get('trabajadores', x.trabajadorId)?.nombre || '') : ''}`, userId: x.userId, col: 'entregas', id: x.id, pagado: true });
   }
+  // Sueldos según días trabajados (Configuración → Costos), menos lo ya anotado como egreso de sueldos
+  const su = sueldosPeriodo(desde, hasta).reduce((a, x) => a + x.monto, 0) - sueldosEnEgresos(desde, hasta);
+  if (su > 0) r.push({ ts: tsDe(hasta > M.hoy() ? M.hoy() : hasta), dia: hasta > M.hoy() ? M.hoy() : hasta, cat: 'Sueldos (según días trabajados)', gasto: true, monto: su, origen: 'afuera', detalle: 'Calculado en Costos fuera de caja', col: 'sueldos', id: 'sueldos', pagado: true });
   for (const c of DB.all('compras')) {
     const f = c.fecha || ''; if (f < desde || f > hasta) continue;
     r.push({ ts: c.ts || tsDe(f), dia: f, cat: 'Camionadas de madera', gasto: true, madera: true, monto: c.monto, origen: c.pagado === false ? 'pendiente' : (c.origen || 'transferencia'), detalle: [c.proveedor, c.m3 ? m3txt(c.m3) + ' m³' : c.cantidad, c.detalle].filter(Boolean).join(' · '), userId: c.userId, col: 'compras', id: c.id, pagado: c.pagado !== false, m3: c.m3 || 0 });

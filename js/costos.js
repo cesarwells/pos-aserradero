@@ -120,6 +120,92 @@ ACT.insumo = d => insumoSheet(d && d.id ? DB.get('insumos', d.id) : null);
 ACT.borrarInsumo = d => confirmSheet('¿Borrar de la lista?', 'Las entregas ya anotadas no cambian.', 'Borrar', () => { DB.remove('insumos', d.id); closeSheet(); render(); }, true);
 ACT.coMes = d => { state.coMes = d.v; render(); };
 
+// ---------- Sueldos (por día o por mes) ----------
+// El sueldo se guarda en el trabajador: { tipo: 'dia'|'mes', monto, dias: [1..5] (0 = domingo), desde }.
+// Faltas (colección 'faltas'): días que no vino; se descuentan a los que ganan por día.
+const DIAS = [[1, 'L'], [2, 'M'], [3, 'X'], [4, 'J'], [5, 'V'], [6, 'S'], [0, 'D']];
+const DIAS_N = { 1: 'lunes', 2: 'martes', 3: 'miércoles', 4: 'jueves', 5: 'viernes', 6: 'sábado', 0: 'domingo' };
+const diaTxt = ds => { const k = [...ds].sort((a, b) => ((a || 7) - (b || 7))); return k.join() === '1,2,3,4,5' ? 'lunes a viernes' : k.join() === '1,2,3,4,5,6' ? 'lunes a sábado' : k.map(d => DIAS_N[d]).join(', '); };
+const fecha = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+export const conSueldo = () => DB.all('trabajadores').filter(t => t.sueldo && t.sueldo.monto > 0).sort((a, b) => a.nombre.localeCompare(b.nombre));
+// Lo que corresponde pagar a cada trabajador entre dos fechas (sin pasar de hoy)
+export function sueldosPeriodo(desde, hasta) {
+  const hoy = M.hoy(), fin = hasta > hoy ? hoy : hasta;
+  const faltas = DB.all('faltas');
+  return conSueldo().map(t => {
+    const sd = t.sueldo, ini = sd.desde && sd.desde > desde ? sd.desde : desde;
+    let dias = 0, falt = 0, monto = 0;
+    if (ini <= fin) {
+      for (let d = fecha(ini); M.hoy(d) <= fin; d.setDate(d.getDate() + 1)) {
+        const k = M.hoy(d);
+        if (sd.tipo === 'mes') { monto += sd.monto / new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); continue; }
+        if (!(sd.dias || [1, 2, 3, 4, 5]).includes(d.getDay())) continue;
+        if (faltas.some(f => f.trabajadorId === t.id && f.dia === k)) { falt++; continue; }
+        dias++;
+      }
+      if (sd.tipo !== 'mes') monto = dias * sd.monto;
+    }
+    return { t, dias, faltas: falt, monto: Math.round(monto) };
+  });
+}
+// Sueldos ya anotados como egreso (de la caja o por transferencia): no se cuentan dos veces
+export function sueldosEnEgresos(desde, hasta) {
+  return DB.all('salidas').filter(s => s.motivo === 'sueldos' && s.dia >= desde && s.dia <= hasta).reduce((a, s) => a + s.monto, 0)
+    + DB.all('gastos').filter(g => g.catKey === 'sueldos' && g.fecha >= desde && g.fecha <= hasta).reduce((a, g) => a + g.monto, 0);
+}
+function sueldoSheet(t) {
+  const sd = t?.sueldo || { tipo: 'dia', dias: [1, 2, 3, 4, 5], desde: M.hoy().slice(0, 8) + '01' };
+  openSheet(t ? 'Sueldo de ' + esc(t.nombre) : 'Trabajador con sueldo', `
+    ${t ? '' : `<label style="margin-top:0">Nombre</label><input id="suN" placeholder="Ej: Pedro" autocomplete="off">`}
+    <label${t ? ' style="margin-top:0"' : ''}>¿Cómo se le paga?</label>
+    <div class="chips" id="suT"><button class="${sd.tipo !== 'mes' ? 'on' : ''}" data-act="chip" data-v="dia" style="padding:12px 16px">Por día</button><button class="${sd.tipo === 'mes' ? 'on' : ''}" data-act="chip" data-v="mes" style="padding:12px 16px">Por mes</button></div>
+    <label>¿Cuánto?</label>${moneyInput('suM', sd.monto || '')}
+    <label>¿Qué días trabaja?</label>
+    <div class="chips" id="suD">${DIAS.map(([d, n]) => `<button class="${(sd.dias || []).includes(d) ? 'on' : ''}" data-act="suDia" data-v="${d}" style="min-width:48px;padding:12px">${n}</button>`).join('')}</div>
+    <label>Contar desde</label><input id="suDesde" type="date" value="${sd.desde || M.hoy()}">
+    <p class="muted small">Si falta un día, anótalo con "Anotar falta" y se descuenta (en los que ganan por día).</p>
+    <div class="btns">${t && t.sueldo ? `<button class="btn danger" data-act="quitarSueldo" data-id="${t.id}">Quitar sueldo</button>` : ''}<button class="btn primary" id="suOk" style="flex:1.5">Guardar</button></div>`, {
+    focus: t ? 'suM' : 'suN',
+    mount: el => el.querySelector('#suOk').addEventListener('click', () => {
+      const monto = num('suM'); if (!(monto > 0)) return toast('Escribe cuánto gana');
+      const dias = [...el.querySelectorAll('#suD .on')].map(b => Number(b.dataset.v));
+      const tipo = el.querySelector('#suT .on')?.dataset.v || 'dia';
+      if (tipo === 'dia' && !dias.length) return toast('Elige los días que trabaja');
+      const sueldo = { tipo, monto, dias, desde: val('suDesde') || M.hoy() };
+      if (t) DB.put('trabajadores', { ...t, sueldo });
+      else {
+        const n = val('suN').trim(); if (!n) return toast('Escribe el nombre');
+        const ya = DB.all('trabajadores').find(x => x.nombre.toLowerCase() === n.toLowerCase());
+        DB.put('trabajadores', ya ? { ...ya, sueldo } : { nombre: n, creado: Date.now(), sueldo });
+      }
+      closeSheet(); render(); toast('Sueldo guardado');
+    }),
+  });
+}
+ACT.sueldo = d => sueldoSheet(d && d.id ? DB.get('trabajadores', d.id) : null);
+ACT.suDia = d => { const b = document.querySelector(`#suD button[data-v="${d.v}"]`); b && b.classList.toggle('on'); };
+ACT.quitarSueldo = d => confirmSheet('¿Quitar el sueldo?', 'Deja de sumarse en los costos. El trabajador y sus anticipos no cambian.', 'Quitar', () => { const t = DB.get('trabajadores', d.id); const { sueldo, ...resto } = t; DB.put('trabajadores', resto); closeSheet(); render(); }, true);
+ACT.falta = d => {
+  const ts = conSueldo();
+  if (!ts.length) return toast('Primero agrega un trabajador con sueldo');
+  const sel = d && d.id || (ts.length === 1 ? ts[0].id : null);
+  openSheet('Anotar falta', `
+    <label style="margin-top:0">¿Quién faltó?</label>
+    <div class="chips" id="faT">${ts.map(t => `<button class="${t.id === sel ? 'on' : ''}" data-act="chip" data-v="${t.id}" style="padding:12px 14px">${esc(t.nombre)}</button>`).join('')}</div>
+    <label>¿Qué día?</label><input id="faD" type="date" value="${M.hoy()}" max="${M.hoy()}">
+    <label>Nota <small>(opcional)</small></label><input id="faN" placeholder="Ej: enfermo, lluvia">
+    <button class="btn primary block mt" id="faOk" style="min-height:60px">Guardar falta</button>`, {
+    mount: el => el.querySelector('#faOk').addEventListener('click', () => {
+      const tid = el.querySelector('#faT .on')?.dataset.v; if (!tid) return toast('Elige quién faltó');
+      const dia = fechaOk('faD'); if (!dia) return;
+      if (DB.all('faltas').some(f => f.trabajadorId === tid && f.dia === dia)) return toast('Esa falta ya está anotada');
+      DB.put('faltas', { trabajadorId: tid, dia, nota: val('faN'), ts: Date.now(), userId: state.user });
+      closeSheet(); render(); done('Falta anotada', `${nombreT(tid)} · ${fechaCorta(dia)}`);
+    }),
+  });
+};
+ACT.borrarFalta = d => confirmSheet('¿Borrar esta falta?', 'Ese día vuelve a contarse como trabajado.', 'Borrar', () => { DB.remove('faltas', d.id); render(); }, true);
+
 // ---------- Pantalla ----------
 SCREENS.costos = () => {
   if (!can('admin')) return { title: 'Costos', html: '' };
@@ -129,11 +215,18 @@ SCREENS.costos = () => {
   const mesG = g => (g.fecha || '').slice(0, 7);
   const meses = [...new Set([hoy, ...ent.map(x => x.dia.slice(0, 7)), ...gas.map(mesG)])].sort().reverse().slice(0, 12);
   const eM = ent.filter(x => x.dia.slice(0, 7) === mes), gM = gas.filter(g => mesG(g) === mes);
-  const tE = eM.reduce((a, x) => a + x.total, 0), tGa = gM.reduce((a, x) => a + x.monto, 0), tot = tE + tGa;
+  const [y0, m0] = mes.split('-').map(Number);
+  const desde = mes + '-01', hasta = M.hoy(new Date(y0, m0, 0));
+  const sus = sueldosPeriodo(desde, hasta), tSu = sus.reduce((a, x) => a + x.monto, 0);
+  const suEg = sueldosEnEgresos(desde, hasta), tSuExtra = Math.max(0, tSu - suEg);
+  const faltasMes = DB.all('faltas').filter(f => f.dia.slice(0, 7) === mes).sort((a, b) => a.dia < b.dia ? 1 : -1);
+  const tE = eM.reduce((a, x) => a + x.total, 0), tGa = gM.reduce((a, x) => a + x.monto, 0), tot = tE + tGa + tSuExtra;
   // Promedio mensual: meses que tienen algo anotado
   const porMes = {};
   for (const x of ent) porMes[x.dia.slice(0, 7)] = (porMes[x.dia.slice(0, 7)] || 0) + x.total;
   for (const g of gas) porMes[mesG(g)] = (porMes[mesG(g)] || 0) + g.monto;
+  for (const m of Object.keys(porMes)) { const [yy, mm] = m.split('-').map(Number); const d1 = m + '-01', d2 = M.hoy(new Date(yy, mm, 0)); porMes[m] += Math.max(0, sueldosPeriodo(d1, d2).reduce((a, x) => a + x.monto, 0) - sueldosEnEgresos(d1, d2)); }
+  if (tSuExtra && !porMes[mes]) porMes[mes] = tot;
   const mesesCon = Object.keys(porMes).length;
   const prom = mesesCon ? Math.round(Object.values(porMes).reduce((a, b) => a + b, 0) / mesesCon) : 0;
   // Por cosa y por trabajador
@@ -154,10 +247,17 @@ SCREENS.costos = () => {
     <p class="muted small" style="margin:0 4px 10px">Lo que se paga con plata que <b>no sale de la caja</b>. No cambia la caja ni las ventas. Sirve para sacar el precio costo de la madera. (Lo que sale de la caja se anota en <b>Egresos</b>.)</p>
     <div class="chips mb">${meses.map(m => `<button class="${m === mes ? 'on' : ''}" data-act="coMes" data-v="${m}">${nombreMes(m)}</button>`).join('')}</div>
     <div class="kpis">
-      <div class="kpi"><div class="l">Costos del mes</div><div class="v bad">${M.fmt$(tot)}</div><div class="small muted">Entregas ${M.fmt$(tE)} · gastos ${M.fmt$(tGa)}</div></div>
+      <div class="kpi"><div class="l">Costos del mes</div><div class="v bad">${M.fmt$(tot)}</div><div class="small muted">Sueldos ${M.fmt$(tSuExtra)} · entregas ${M.fmt$(tE)} · gastos ${M.fmt$(tGa)}</div></div>
       <div class="kpi"><div class="l">Promedio por mes</div><div class="v">${M.fmt$(prom)}</div><div class="small muted">${mesesCon ? `de ${mesesCon} ${mesesCon === 1 ? 'mes' : 'meses'} anotados` : 'aún sin datos'}</div></div>
     </div>
     <div class="btns mb"><button class="btn primary" data-act="entregar" style="flex:1;min-height:64px">🧤 Entregar a trabajador</button><button class="btn" data-act="gastoAfuera" style="flex:1;min-height:64px">🧾 Gasto pagado por fuera</button></div>
+    <div class="card"><div class="row"><h2 class="grow" style="margin:0">💼 Sueldos de ${nombreMes(mes)}</h2><button class="btn sm primary" data-act="sueldo">＋ Agregar</button></div>
+      <ul class="list mt">${sus.length ? sus.map(x => `<li class="tap" data-act="sueldo" data-id="${x.t.id}"><div class="grow"><b>${esc(x.t.nombre)}</b><div class="muted small">${x.t.sueldo.tipo === 'mes' ? `${M.fmt$(x.t.sueldo.monto)} al mes` : `${M.fmt$(x.t.sueldo.monto)} por día · ${diaTxt(x.t.sueldo.dias || [])} · ${x.dias} ${x.dias === 1 ? 'día' : 'días'}${x.faltas ? ` (${x.faltas} ${x.faltas === 1 ? 'falta' : 'faltas'})` : ''}`}</div></div><b>${M.fmt$(x.monto)}</b></li>`).join('') : '<li class="muted">Agrega a cada trabajador con lo que gana por día o por mes.</li>'}</ul>
+      ${sus.length ? `<div class="row" style="margin-top:6px"><span class="grow muted">Total sueldos${mes === hoy ? ' hasta hoy' : ''}</span><b>${M.fmt$(tSu)}</b></div>` : ''}
+      ${suEg ? `<p class="small muted" style="margin:6px 0 0">${M.fmt$(suEg)} ya están anotados como egreso de sueldos: no se cuentan dos veces.</p>` : ''}
+      ${sus.length ? `<button class="btn block mt" data-act="falta">🚫 Anotar falta</button>` : ''}
+      ${faltasMes.length ? `<details class="mt"><summary style="cursor:pointer;font-weight:600">Faltas del mes (${faltasMes.length})</summary><ul class="list">${faltasMes.map(f => `<li><div class="grow"><b>${fechaCorta(f.dia)}</b> · ${esc(nombreT(f.trabajadorId))}${f.nota ? `<div class="muted small">${esc(f.nota)}</div>` : ''}</div><button class="btn sm danger" data-act="borrarFalta" data-id="${f.id}" aria-label="Borrar">✕</button></li>`).join('')}</ul></details>` : ''}
+    </div>
     ${Object.keys(porCosa).length ? `<div class="card"><h2>Lo entregado en ${nombreMes(mes)}</h2><table class="t"><tbody>${Object.entries(porCosa).sort((a, b) => b[1].total - a[1].total).map(([k, c]) => `<tr><td><b>${esc(k)}</b> <span class="muted small">× ${M.fmtN(c.n)}</span></td><td class="n">${M.fmt$(c.total)}</td></tr>`).join('')}</tbody></table></div>
     <div class="card"><h2>Por trabajador</h2><ul class="list">${Object.entries(porT).sort((a, b) => b[1]._total - a[1]._total).map(([k, t]) => `<li><div class="grow"><b>${esc(k)}</b><div class="muted small">${Object.entries(t).filter(([n]) => n !== '_total').map(([n, c]) => `${M.fmtN(c)} ${esc(n)}`).join(' · ')}</div></div><b>${M.fmt$(t._total)}</b></li>`).join('')}</ul></div>` : ''}
     ${Object.keys(porCat).length ? `<div class="card"><h2>Gastos pagados por fuera</h2><table class="t"><tbody>${Object.entries(porCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${M.fmt$(v)}</td></tr>`).join('')}</tbody></table></div>` : ''}
