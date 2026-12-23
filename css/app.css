@@ -307,3 +307,5 @@ details.card > summary::-webkit-details-marker { display: none; }
 
 .cajachip.cerrada { opacity: .8; border-style: dashed; }
 .cajachip small .i { width: 11px; height: 11px; }
+[data-lp], [data-lp] * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+[data-lp] svg, [data-lp] b { pointer-events: none; }

@@ -954,6 +954,7 @@ export function clienteForm(c, onSave, nombreSug = '') {
 // ---------- Inicio ----------
 render();
 DB.startSync();
+if (sessionStorage.getItem('reabrirConteo')) { sessionStorage.removeItem('reabrirConteo'); setTimeout(() => { if (me()) ACT.contarPlata(); }, 600); }
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   // Busca versiones nuevas seguido y se actualiza sola cuando no hay nada a medio hacer
   navigator.serviceWorker.register('sw.js').then(reg => {
@@ -964,7 +965,14 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   let nueva = false;
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) nueva = true; });
-  setInterval(() => { if (nueva && !sheetOpen() && !state.cart.length) location.reload(); }, 3000);
+  setInterval(() => {
+    if (!nueva || state.cart.length) return;
+    // La hoja del conteo guarda todo sola: se puede actualizar y volver a abrirla.
+    const conteo = !!document.getElementById('cnTot');
+    if (sheetOpen() && !conteo) return;
+    if (conteo) sessionStorage.setItem('reabrirConteo', '1');
+    location.reload();
+  }, 3000);
 }
 // Revisa cada minuto para el aviso de cierre
 setInterval(() => {

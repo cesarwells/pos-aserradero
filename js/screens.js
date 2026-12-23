@@ -297,11 +297,11 @@ ACT.contarPlata = () => {
   });
 };
 function presionLarga(el) {
-  let t = null, x0 = 0, y0 = 0, hecho = false;
+  // Con el dedo se usan eventos touch (en iPhone siguen llegando aunque la hoja se mueva un poco).
+  let t = null, x0 = 0, y0 = 0, hecho = false, btn = null;
   const parar = () => { clearTimeout(t); t = null; };
-  el.addEventListener('pointerdown', e => {
-    const b = e.target.closest('[data-lp]'); if (!b) return;
-    hecho = false; x0 = e.clientX; y0 = e.clientY; parar();
+  const empezar = (b, x, y) => {
+    hecho = false; btn = b; x0 = x; y0 = y; parar();
     t = setTimeout(() => {
       t = null; hecho = true;
       const n = Number(b.dataset.lp); ACT.cnMas({ v: b.dataset.v, d: n });
@@ -310,11 +310,18 @@ function presionLarga(el) {
       const s = document.createElement('b'); s.textContent = `+${n}`; s.style.cssText = 'position:absolute;left:10px;top:6px;color:#2e7d32;font-size:1.3rem;pointer-events:none';
       b.style.position = 'relative'; b.appendChild(s);
       setTimeout(() => { b.style.background = o; s.remove(); }, 700);
-    }, 550);
-  });
-  el.addEventListener('pointermove', e => { if (t && (Math.abs(e.clientX - x0) > 10 || Math.abs(e.clientY - y0) > 10)) parar(); });
-  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => el.addEventListener(ev, parar));
+    }, 500);
+  };
+  const mover = (x, y) => { if (t && (Math.abs(x - x0) > 25 || Math.abs(y - y0) > 25)) parar(); };
+  el.addEventListener('touchstart', e => { const b = e.target.closest('[data-lp]'); if (b && e.touches.length === 1) empezar(b, e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+  el.addEventListener('touchmove', e => mover(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+  el.addEventListener('touchend', e => { parar(); if (hecho && btn) e.preventDefault(); }, { passive: false });
+  el.addEventListener('touchcancel', parar);
+  el.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') return; const b = e.target.closest('[data-lp]'); if (b) empezar(b, e.clientX, e.clientY); });
+  el.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') mover(e.clientX, e.clientY); });
+  el.addEventListener('pointerup', e => { if (e.pointerType === 'mouse') parar(); });
   el.addEventListener('contextmenu', e => { if (e.target.closest('[data-lp]')) e.preventDefault(); });
+  el.addEventListener('selectstart', e => { if (e.target.closest?.('[data-lp]')) e.preventDefault(); });
   // Después de sumar al dejar presionado, el toque no suma otra vez.
   el.addEventListener('click', e => { if (hecho && e.target.closest('[data-lp]')) { hecho = false; e.stopPropagation(); e.preventDefault(); } }, true);
 }
