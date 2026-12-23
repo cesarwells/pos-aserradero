@@ -163,10 +163,10 @@ ACT.abrirCaja = () => {
   // Lo que quedó en caja el último día trabajado (lo contado al cerrar)
   const ant = DB.all('cajas').filter(c => c.dia < dia).sort((x, y) => y.dia.localeCompare(x.dia))[0];
   let quedo = null;
-  if (ant) quedo = ant.cerrada ? Number(ant.conteo) || 0 : M.datosDia(ant.dia).esperado;
+  if (ant) quedo = ant.sencilloManana != null ? Number(ant.sencilloManana) || 0 : ant.cerrada ? Number(ant.conteo) || 0 : M.datosDia(ant.dia).esperado;
   openSheet('Abrir la caja', `
     <p style="margin-top:0">¿Con cuánta plata parte la caja hoy?</p>
-    ${quedo != null ? `<div class="banner info" style="margin-bottom:10px"><div class="grow">${ant.cerrada ? `El ${M.fechaLarga(ant.dia).toLowerCase()} se dejaron <b>${M.fmt$(quedo)}</b> de sencillo` : `Según el sistema, el ${M.fechaLarga(ant.dia).toLowerCase()} quedaron <b>${M.fmt$(quedo)}</b> en caja`}. Ya viene puesto; cámbialo solo si no es lo que hay.</div></div>` : ''}
+    ${quedo != null ? `<div class="banner info" style="margin-bottom:10px"><div class="grow">${ant.cerrada || ant.sencilloManana != null ? `El ${M.fechaLarga(ant.dia).toLowerCase()} se dejaron <b>${M.fmt$(quedo)}</b> de sencillo` : `Según el sistema, el ${M.fechaLarga(ant.dia).toLowerCase()} quedaron <b>${M.fmt$(quedo)}</b> en caja`}. Ya viene puesto; cámbialo solo si no es lo que hay.</div></div>` : ''}
     ${moneyInput('cjSen', quedo ?? '')}
     <button class="btn primary block mt" id="cjOk">Abrir caja</button>`, {
     focus: 'cjSen',
@@ -183,6 +183,67 @@ ACT.editarSencillo = () => {
   openSheet('Cambiar sencillo inicial', `${moneyInput('cjSen', c.sencillo)}<button class="btn primary block mt" id="cjOk">Guardar</button>`, {
     focus: 'cjSen',
     mount: el => el.querySelector('#cjOk').addEventListener('click', () => { DB.put('cajas', { ...c, sencillo: num('cjSen') || 0 }); closeSheet(); render(); }),
+  });
+};
+
+// ---------- Sencillo para mañana ----------
+// Es el mismo dato que "Sencillo que dejas" del cierre. Se puede cambiar antes o después de cerrar.
+// Después de cerrar, cambiarlo ajusta lo que se llevó (salida de retiro del cierre), así no queda diferencia falsa.
+function sencilloMananaCard(d) {
+  const c = d.caja;
+  const v = c.sencilloManana != null ? Number(c.sencilloManana) : c.cerrada ? Number(c.conteo) || 0 : null;
+  const ult = (c.cambiosSencillo || []).slice(-1)[0];
+  return `<div class="card"><div class="row" style="gap:10px;align-items:center">
+    <div class="grow"><h2 style="margin:0">🪙 Sencillo para mañana</h2>
+      <div class="muted small">${v == null ? 'Todavía no se pone. Puedes ponerlo ahora o al cerrar.' : 'Mañana la caja parte con este monto.'}${ult ? `<br>Lo cambió ${esc(usuarioNombre(ult.por))} a las ${M.hora(ult.ts)}` : ''}</div></div>
+    ${v != null ? `<b style="font-size:1.4rem;white-space:nowrap">${M.fmt$(v)}</b>` : ''}</div>
+    <button class="btn block mt" data-act="sencilloManana" style="min-height:56px">${v == null ? 'Poner sencillo para mañana' : 'Cambiar sencillo para mañana'}</button></div>`;
+}
+ACT.sencilloManana = () => {
+  const dia = M.hoy();
+  const c = DB.get('cajas', dia); if (!c) return;
+  const cierres = c.cierres || [];
+  const ult = cierres[cierres.length - 1];
+  const actual = c.sencilloManana != null ? Number(c.sencilloManana) : c.cerrada ? Number(c.conteo) || 0 : '';
+  const cerradaContada = c.cerrada && ult && !ult.auto;
+  openSheet('Sencillo para mañana', `
+    <p style="margin-top:0">¿Con cuánta plata parte la caja mañana?</p>
+    ${moneyInput('smV', actual)}
+    ${c.cerrada ? `<div class="card mt" style="padding:12px 14px" id="smInfo"></div>` : ''}
+    <button class="btn primary block mt" id="smOk" style="min-height:60px">Guardar</button>`, {
+    focus: 'smV',
+    mount: el => {
+      const contado = ult ? Number(ult.contado) || 0 : 0;
+      const info = () => {
+        const box = el.querySelector('#smInfo'); if (!box) return;
+        const v = num('smV');
+        if (!cerradaContada) { box.innerHTML = '<span class="muted small">La caja ya está cerrada. Mañana parte con este monto.</span>'; return; }
+        box.innerHTML = isNaN(v) ? '' : v > contado ? `<b class="bad">Al cerrar se contaron ${M.fmt$(contado)}. No puedes dejar más que eso.</b>` : `<div class="row"><span class="grow">Se contó al cerrar</span><b>${M.fmt$(contado)}</b></div><div class="row"><span class="grow">Plata que te llevas</span><b>${M.fmt$(contado - v)}</b></div>`;
+      };
+      el.querySelector('#smV').addEventListener('input', () => setTimeout(info, 0)); info();
+      el.querySelector('#smOk').addEventListener('click', () => {
+        const v = num('smV');
+        if (isNaN(v) || v < 0) return toast('Escribe el monto');
+        const cc = DB.get('cajas', dia);
+        const cambio = { ts: Date.now(), por: state.user, de: cc.sencilloManana ?? (cc.cerrada ? cc.conteo : null), a: v };
+        const nuevo = { ...cc, sencilloManana: v, cambiosSencillo: [...(cc.cambiosSencillo || []), cambio] };
+        if (cerradaContada) {
+          if (v > contado) return toast('No puedes dejar más de lo que se contó');
+          const lleva = contado - v;
+          const cs = [...(cc.cierres || [])];
+          const u = cs[cs.length - 1];
+          cs[cs.length - 1] = { ...u, seLleva: lleva, queda: v };
+          nuevo.cierres = cs; nuevo.conteo = v;
+          // La plata que se lleva es la salida "retiro" anotada en ese cierre
+          const ret = DB.all('salidas').find(s => s.dia === dia && s.motivo === 'retiro' && s.ts === u.ts);
+          if (ret && lleva) DB.put('salidas', { ...ret, monto: lleva });
+          else if (ret && !lleva) DB.remove('salidas', ret.id);
+          else if (!ret && lleva) DB.put('salidas', { ts: u.ts, dia, motivo: 'retiro', monto: lleva, detalle: 'Se llevó al cerrar caja', userId: state.user });
+        }
+        DB.put('cajas', nuevo);
+        closeSheet(); render(); toast('Sencillo para mañana guardado');
+      });
+    },
   });
 };
 
@@ -231,6 +292,7 @@ SCREENS.caja = () => {
     ${d.caja.cerrada
       ? `<button class="btn primary block mb" data-act="go" data-to="cierre" style="min-height:68px;font-size:1.25rem">📤 Enviar informe</button><button class="btn block mb" data-act="reabrir" style="min-height:60px">🔓 Abrir la caja de nuevo</button>`
       : '<button class="btn primary block mb" data-act="cerrarDia" style="min-height:68px;font-size:1.25rem">🔒 Cerrar caja</button>'}
+    ${sencilloMananaCard(d)}
     <div class="btns mb"><button class="btn ok" data-act="ingreso" style="flex:1;min-height:58px">＋ Anotar ingreso</button><button class="btn" data-act="salida" style="flex:1;min-height:58px">💸 Anotar egreso</button></div>
     <button class="btn ghost block mb" data-act="tab" data-to="dia">🧾 Ver todos los movimientos del día</button>
     ${d.ingresos.length ? `<div class="card"><h2>Ingresos de hoy</h2><ul class="list">${d.ingresos.map(x => `<li><div class="grow"><b>${esc(x.motivo)}</b><div class="muted small">${M.hora(x.ts)} · ${esc(usuarioNombre(x.userId))}</div></div><b class="ok">+${M.fmt$(x.monto)}</b>${can('admin') ? `<button class="btn sm danger" data-act="borrarIngreso" data-id="${x.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('')}</ul></div>` : ''}
@@ -346,7 +408,7 @@ ACT.cerrarDia = (dd = {}) => {
     <div class="card mt" style="padding:12px 14px">
       <div class="row" style="gap:10px;align-items:flex-end">
         <div class="grow"><label style="margin-top:0">Plata que te llevas</label>${moneyInput('ciLleva', '')}</div>
-        <div class="grow"><label style="margin-top:0">Sencillo que dejas</label>${moneyInput('ciQueda', '')}</div>
+        <div class="grow"><label style="margin-top:0">Sencillo que dejas</label>${moneyInput('ciQueda', d.caja && d.caja.sencilloManana != null ? Number(d.caja.sencilloManana) : '')}</div>
       </div>
       <p class="muted small" style="margin:6px 0 0">Escribe uno y el otro se calcula solo. Mañana la caja parte con el sencillo que dejas.</p>
     </div>
@@ -367,7 +429,7 @@ ACT.cerrarDia = (dd = {}) => {
       };
       const fmtIn = (id, x) => { el.querySelector('#' + id).value = x > 0 ? Number(x).toLocaleString('es-CL') : x === 0 ? '0' : ''; };
       // Llevas + dejas = lo contado: al escribir uno se calcula el otro
-      let ultimo = null;
+      let ultimo = d.caja && d.caja.sencilloManana != null ? 'ciQueda' : null;
       const recalc = () => {
         const v = num('ciCont'); if (isNaN(v)) return;
         if (ultimo === 'ciQueda') { const q = num('ciQueda'); if (!isNaN(q)) fmtIn('ciLleva', Math.max(0, v - q)); }
@@ -388,7 +450,7 @@ ACT.cerrarDia = (dd = {}) => {
         const c = DB.get('cajas', M.hoy());
         const cierre = { ts, por: state.user, contado: v, seLleva: lleva, queda: v - lleva, esperado: d.esperado, diferencia: v - d.esperado };
         localStorage.removeItem(LS_CONTEO()); // el conteo ya se usó
-        DB.put('cajas', { ...c, cerrada: true, auto: false, conteo: v - lleva, cerradaPor: state.user, tsCierre: ts, correoCierre: true, cierres: [...(c.cierres || []), cierre] });
+        DB.put('cajas', { ...c, sencilloManana: v - lleva, cerrada: true, auto: false, conteo: v - lleva, cerradaPor: state.user, tsCierre: ts, correoCierre: true, cierres: [...(c.cierres || []), cierre] });
         correoCierre(M.hoy()).catch(e => console.error(e));
         closeSheet();
         go('cierre');
