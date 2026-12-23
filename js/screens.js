@@ -266,11 +266,8 @@ ACT.reabrir = () => {
 // ---- Conteo rápido de billetes y monedas (se guarda en este celular para no perderlo) ----
 const DENOM = [[100000, 'Fardo $100.000', 'fardo'], [20000, '$20.000', 'b'], [10000, '$10.000', 'b'], [5000, '$5.000', 'b'], [2000, '$2.000', 'b'], [1000, '$1.000', 'b'], [500, '$500', 'm'], [100, '$100', 'm'], [50, '$50', 'm'], [10, '$10', 'm']];
 // Dibujos de los billetes y monedas (colores de cada uno; no son imágenes reales)
-const COLOR_BILLETE = { 1000: ['#3f8fc0', '#bfe0f2'], 2000: ['#7a4c9c', '#dccbea'], 5000: ['#c23b6e', '#f3c9d8'], 10000: ['#2f4f9a', '#c7d1ef'], 20000: ['#d77b23', '#f7d9b8'] };
-// Fotos chicas de billetes y monedas (img/plata). Los que faltan siguen con dibujo.
-const FOTO_PLATA = { 1000: 'b1000', 2000: 'b2000', 5000: 'b5000', 20000: 'b20000', 10: 'm10', 50: 'm50' };
+const COLOR_BILLETE = { 1000: ['#3f8f3a', '#cdebc2'], 2000: ['#7a4c9c', '#dccbea'], 5000: ['#c23b6e', '#f3c9d8'], 10000: ['#2f4f9a', '#c7d1ef'], 20000: ['#d77b23', '#f7d9b8'] };
 function dibujoPlata(v, k) {
-  if (FOTO_PLATA[v]) return k === 'm' ? `<img src="img/plata/${FOTO_PLATA[v]}.webp" width="40" height="40" alt="" style="flex:none">` : `<img src="img/plata/${FOTO_PLATA[v]}.webp" width="66" height="34" alt="" style="flex:none;object-fit:cover;border-radius:3px;box-shadow:0 1px 2px #0003">`;
   if (k === 'm') {
     const bi = v >= 100, ext = v === 500 ? '#d9b24a' : v === 100 ? '#bfc3c7' : '#c98a4b', inn = v === 500 ? '#c6cacd' : v === 100 ? '#d9b24a' : ext;
     return `<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="${ext}" stroke="#00000033"/>${bi ? `<circle cx="20" cy="20" r="12" fill="${inn}"/>` : '<circle cx="20" cy="20" r="14" fill="none" stroke="#00000022"/>'}<text x="20" y="24.5" font-size="${v >= 100 ? 11 : 12}" font-weight="700" text-anchor="middle" fill="#3a2a10">${v}</text></svg>`;
@@ -281,6 +278,8 @@ function dibujoPlata(v, k) {
 }
 const LS_CONTEO = () => 'pos_conteo_' + M.hoy();
 const leerConteo = () => { try { return JSON.parse(localStorage.getItem(LS_CONTEO()) || '{}'); } catch { return {}; } };
+// Dejar presionada una moneda suma varias de una vez (pedido del usuario).
+const LP_MONEDA = { 10: 10, 50: 10, 100: 10, 500: 2 };
 const conteoTotal = () => { const c = leerConteo(); return DENOM.reduce((a, [v]) => a + v * (Number(c[v]) || 0), 0); };
 ACT.contarPlata = () => {
   const c = leerConteo();
@@ -288,15 +287,37 @@ ACT.contarPlata = () => {
       <b id="cs${v}" style="flex:none;display:inline-block;width:76px;text-align:left;font-size:.95rem">${c[v] ? M.fmt$(v * c[v]) : ''}</b>
       <input id="cn${v}" type="text" inputmode="numeric" value="${c[v] || ''}" placeholder="0" style="flex:none;width:58px;text-align:center;font-size:1.2rem;font-weight:700;padding:8px 4px">
       <button class="btn" data-act="cnMas" data-v="${v}" data-d="-1" style="flex:none;width:46px;min-height:60px;font-size:1.5rem">−</button>
-      <button class="btn" data-act="cnMas" data-v="${v}" data-d="1" style="flex:1;min-width:0;min-height:60px;padding:4px 8px;gap:8px;justify-content:flex-end;background:#fff">${dibujoPlata(v, k)}<b style="font-size:1.15rem;white-space:nowrap">${k === 'fardo' ? 'Fardo<br>' : ''}${M.fmt$(v)}</b></button></div>`;
+      <button class="btn" data-act="cnMas" data-v="${v}" data-d="1"${LP_MONEDA[v] ? ` data-lp="${LP_MONEDA[v]}"` : ''} style="flex:1;min-width:0;min-height:60px;padding:4px 8px;gap:8px;justify-content:flex-end;background:#fff;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none">${dibujoPlata(v, k)}<b style="font-size:1.15rem;white-space:nowrap">${k === 'fardo' ? 'Fardo<br>' : ''}${M.fmt$(v)}</b></button></div>`;
   openSheet('Contar la plata', `
     <div class="total-line" style="position:sticky;top:-10px;background:var(--bg);z-index:2;margin-top:0;padding:6px 0"><span>Total contado</span><b id="cnTot">${M.fmt$(conteoTotal())}</b></div>
-    <p class="muted small" style="margin:0 0 10px">Toca el billete o la moneda una vez por cada uno, o escribe cuántos hay.</p>
+    <p class="muted small" style="margin:0 0 10px">Toca el billete o la moneda una vez por cada uno, o escribe cuántos hay. Si dejas presionada una moneda, suma varias de una vez: 10 de $10, 50 o 100, o 2 de $500.</p>
     ${DENOM.map(fila).join('')}
     <div class="btns mt"><button class="btn danger" data-act="cnBorrar">Borrar conteo</button><button class="btn primary" data-act="cnUsar" style="flex:1.6;min-height:60px">Usar este total ›</button></div>`, {
-    mount: el => el.addEventListener('input', e => { if (e.target.id && e.target.id.startsWith('cn')) guardarConteo(); }),
+    mount: el => { el.addEventListener('input', e => { if (e.target.id && e.target.id.startsWith('cn')) guardarConteo(); }); presionLarga(el); },
   });
 };
+function presionLarga(el) {
+  let t = null, x0 = 0, y0 = 0, hecho = false;
+  const parar = () => { clearTimeout(t); t = null; };
+  el.addEventListener('pointerdown', e => {
+    const b = e.target.closest('[data-lp]'); if (!b) return;
+    hecho = false; x0 = e.clientX; y0 = e.clientY; parar();
+    t = setTimeout(() => {
+      t = null; hecho = true;
+      const n = Number(b.dataset.lp); ACT.cnMas({ v: b.dataset.v, d: n });
+      navigator.vibrate?.(40);
+      const o = b.style.background; b.style.background = '#cdebc2';
+      const s = document.createElement('b'); s.textContent = `+${n}`; s.style.cssText = 'position:absolute;left:10px;top:6px;color:#2e7d32;font-size:1.3rem;pointer-events:none';
+      b.style.position = 'relative'; b.appendChild(s);
+      setTimeout(() => { b.style.background = o; s.remove(); }, 700);
+    }, 550);
+  });
+  el.addEventListener('pointermove', e => { if (t && (Math.abs(e.clientX - x0) > 10 || Math.abs(e.clientY - y0) > 10)) parar(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => el.addEventListener(ev, parar));
+  el.addEventListener('contextmenu', e => { if (e.target.closest('[data-lp]')) e.preventDefault(); });
+  // Después de sumar al dejar presionado, el toque no suma otra vez.
+  el.addEventListener('click', e => { if (hecho && e.target.closest('[data-lp]')) { hecho = false; e.stopPropagation(); e.preventDefault(); } }, true);
+}
 function guardarConteo() {
   const c = {};
   for (const [v] of DENOM) { const n = parseInt((document.getElementById('cn' + v)?.value || '').replace(/\D/g, ''), 10); if (n > 0) c[v] = n; const s = document.getElementById('cs' + v); if (s) s.textContent = n > 0 ? M.fmt$(v * n) : ''; }
