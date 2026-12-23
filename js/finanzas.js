@@ -43,7 +43,7 @@ const usuarioNombre = id => DB.get('usuarios', id)?.nombre || '';
 const fechaCorta = dia => dia ? dia.split('-').reverse().slice(0, 2).join('-') : '';
 const tsDe = dia => { if (dia === M.hoy()) return Date.now(); const [y, m, d] = dia.split('-').map(Number); return new Date(y, m - 1, d, 12, 0).getTime(); };
 const nombreMes = ym => { const [y, m] = ym.split('-').map(Number); const s = new Date(y, m - 1, 1).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' }); return s.charAt(0).toUpperCase() + s.slice(1); };
-const ORIGEN = { caja: 'De la caja', transferencia: 'Transferencia', tarjeta: 'Tarjeta u otro' };
+const ORIGEN = { caja: 'De la caja', transferencia: 'Transferencia', tarjeta: 'Tarjeta u otro', afuera: 'Plata de afuera' };
 const m3txt = v => (Math.round((v || 0) * 1000) / 1000).toLocaleString('es-CL', { maximumFractionDigits: 3 });
 
 // ---------- Períodos ----------
@@ -71,6 +71,11 @@ export function salidasPeriodo(desde, hasta) {
     const f = g.fecha || ''; if (f < desde || f > hasta) continue;
     const cat = g.catKey && M.MOTIVOS_SALIDA[g.catKey] ? M.MOTIVOS_SALIDA[g.catKey].nombre : (g.categoria || 'Otro');
     r.push({ ts: g.ts || tsDe(f), dia: f, cat, gasto: true, monto: g.monto, origen: g.medio || 'transferencia', detalle: g.detalle || '', userId: g.userId, col: 'gastos', id: g.id, pagado: true });
+  }
+  // Cosas entregadas a trabajadores (Configuración → Costos): costo del negocio, no sale de la caja
+  for (const x of DB.all('entregas')) {
+    if (x.dia < desde || x.dia > hasta) continue;
+    r.push({ ts: x.ts, dia: x.dia, cat: 'Entregas a trabajadores', gasto: true, monto: x.total, origen: 'afuera', detalle: `${M.fmtN(x.cantidad)} ${x.nombre}${x.trabajadorId ? ' · ' + (DB.get('trabajadores', x.trabajadorId)?.nombre || '') : ''}`, userId: x.userId, col: 'entregas', id: x.id, pagado: true });
   }
   for (const c of DB.all('compras')) {
     const f = c.fecha || ''; if (f < desde || f > hasta) continue;
@@ -158,7 +163,7 @@ SCREENS.egresos = () => {
     </div>
     <div class="card"><h2>Por tipo de gasto</h2>${gastos.length ? barras(agruparCat(gastos)) : '<p class="muted">Nada anotado en este período.</p>'}</div>
     ${aparte.length ? `<div class="card"><h2>Aparte (no son gastos)</h2>${barras(agruparCat(aparte))}</div>` : ''}
-    <div class="card"><h2>Detalle en orden</h2><ul class="list">${todo.length ? todo.map(x => `<li${x.col !== 'salidas' ? ` class="tap" data-act="${x.col === 'compras' ? 'compra' : 'gasto'}" data-id="${x.id}"` : ''}><div class="grow"><b>${esc(x.cat)}</b>${x.detalle ? ' · ' + esc(x.detalle) : ''}<div class="muted small">${fechaCorta(x.dia)} · ${x.origen === 'pendiente' ? '<span class="warn">por pagar</span>' : ORIGEN[x.origen] || x.origen} · ${esc(usuarioNombre(x.userId))}</div></div><b class="${x.aparte ? '' : 'bad'}">${M.fmt$(x.monto)}</b>${x.col === 'salidas' && can('admin') ? `<button class="btn sm danger" data-act="egBorrarSalida" data-id="${x.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">Nada anotado.</li>'}</ul></div>
+    <div class="card"><h2>Detalle en orden</h2><ul class="list">${todo.length ? todo.map(x => `<li${x.col === 'gastos' || x.col === 'compras' ? ` class="tap" data-act="${x.col === 'compras' ? 'compra' : 'gasto'}" data-id="${x.id}"` : ''}><div class="grow"><b>${esc(x.cat)}</b>${x.detalle ? ' · ' + esc(x.detalle) : ''}<div class="muted small">${fechaCorta(x.dia)} · ${x.origen === 'pendiente' ? '<span class="warn">por pagar</span>' : ORIGEN[x.origen] || x.origen} · ${esc(usuarioNombre(x.userId))}</div></div><b class="${x.aparte ? '' : 'bad'}">${M.fmt$(x.monto)}</b>${x.col === 'salidas' && can('admin') ? `<button class="btn sm danger" data-act="egBorrarSalida" data-id="${x.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">Nada anotado.</li>'}</ul></div>
     ${can('admin') ? `<div class="card"><h2>Tipos de egreso</h2><p class="muted small" style="margin-top:0">Agrega los tuyos y aparecerán al anotar un egreso.</p><div class="chips">${Object.entries(M.MOTIVOS_SALIDA).filter(([, x]) => x.extra).map(([k, x]) => `<button data-act="egQuitarTipo" data-v="${k}">${esc(x.nombre)} ✕</button>`).join('')}</div><button class="btn block mt" data-act="egNuevoTipo">＋ Agregar tipo de egreso</button></div>` : ''}`;
   return { title: 'Egresos', html };
 };
@@ -316,7 +321,7 @@ SCREENS.dia = () => {
   for (const x of d.ingresos) L.push({ ts: x.ts, tipo: 'Ingreso', det: x.motivo, sub: 'Entró a la caja', monto: x.monto, signo: '+', cls: 'ok', quien: x.userId, borrar: can('admin') ? `borrarIngreso" data-id="${x.id}` : '' });
   for (const x of d.devPrestamos) L.push({ ts: x.ts, tipo: 'Devolución de anticipo', det: DB.get('trabajadores', x.trabajadorId)?.nombre || '', sub: x.medio === 'sueldo' ? 'Descontado del sueldo' : 'En efectivo', monto: x.monto, signo: x.medio === 'sueldo' ? '' : '+', cls: x.medio === 'sueldo' ? 'muted' : 'ok', quien: x.userId });
   for (const s2 of d.salidas) L.push({ ts: s2.ts, tipo: M.MOTIVOS_SALIDA[s2.motivo]?.nombre || s2.motivo, det: s2.detalle || '', sub: 'Salió de la caja', monto: s2.monto, signo: '−', cls: 'bad', quien: s2.userId, borrar: can('admin') || s2.userId === state.user ? `egBorrarSalida" data-id="${s2.id}` : '' });
-  if (can('gastos')) for (const x of salidasPeriodo(dia, dia)) if (x.col !== 'salidas' && x.origen !== 'caja') L.push({ ts: x.ts, tipo: x.cat, det: x.detalle, sub: x.origen === 'pendiente' ? 'Por pagar' : (ORIGEN[x.origen] || x.origen), monto: x.monto, signo: '−', cls: 'bad', quien: x.userId, act: `data-act="${x.col === 'compras' ? 'compra' : 'gasto'}" data-id="${x.id}"` });
+  if (can('gastos')) for (const x of salidasPeriodo(dia, dia)) if (x.col !== 'salidas' && x.origen !== 'caja' && x.origen !== 'afuera') L.push({ ts: x.ts, tipo: x.cat, det: x.detalle, sub: x.origen === 'pendiente' ? 'Por pagar' : (ORIGEN[x.origen] || x.origen), monto: x.monto, signo: '−', cls: 'bad', quien: x.userId, act: `data-act="${x.col === 'compras' ? 'compra' : 'gasto'}" data-id="${x.id}"` });
   L.sort((a, b) => b.ts - a.ts);
   const entro = L.filter(x => x.signo === '+' && !x.esVenta).reduce((a, x) => a + x.monto, 0) + ventas.filter(v => !v.anulada).reduce((a, v) => a + M.partes(v).filter(p => p.medio !== 'fiado').reduce((t, p) => t + p.monto, 0), 0);
   const salio = L.filter(x => x.signo === '−' && !x.tachar && !x.esVenta).reduce((a, x) => a + x.monto, 0);

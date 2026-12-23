@@ -277,6 +277,7 @@ SCREENS.config = () => {
   const s = DB.syncState;
   const notif = typeof Notification === 'undefined' ? 'no' : Notification.permission;
   const html = `
+    <button class="btn block mb" data-act="go" data-to="costos" style="min-height:60px;font-size:1.1rem">🧤 Costos fuera de caja <small class="muted">(guantes, luz, agua…)</small></button>
     <button class="btn block mb" data-act="go" data-to="clientes" style="min-height:60px;font-size:1.1rem">👥 Clientes <small class="muted">(${DB.all('clientes').filter(c => !c.oculto).length})</small></button>
     <div class="card">
       <h2>Negocio e informe</h2>
@@ -660,7 +661,7 @@ ACT.correoProbar = async () => {
 ACT.correoQuitar = () => confirmSheet('¿Desactivar los avisos por correo?', '', 'Desactivar', () => { const c = DB.get('config', 'config'); DB.put('config', { ...c, correoUrl: '' }); render(); }, true);
 
 ACT.borrarPrueba = () => {
-  const cols = ['ventas', 'abonos', 'salidas', 'devprestamos', 'ingresos', 'cajas', 'gastos', 'compras', 'pedidos', 'clientes'];
+  const cols = ['ventas', 'abonos', 'salidas', 'devprestamos', 'ingresos', 'entregas', 'cajas', 'gastos', 'compras', 'pedidos', 'clientes'];
   const n = cols.reduce((t, c) => t + DB.all(c).length, 0);
   confirmSheet('¿Borrar todos los movimientos?', `Se borrarán <b>${n}</b> registros en todos los celulares. Productos, usuarios y configuración quedan igual. <b>No se puede deshacer.</b>`, 'Sí, borrar todo', () => {
     confirmSheet('¿Seguro?', 'Última confirmación.', 'Borrar definitivamente', () => {

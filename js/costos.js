@@ -1,0 +1,168 @@
+// Costos fuera de la caja (Configuración → Costos). Sirven para sacar el precio costo de la madera.
+// - Insumos (colección 'insumos'): cosas que se entregan a los trabajadores, con su precio (guante $1.500).
+// - Entregas (colección 'entregas'): qué, cuántas, a quién y cuándo. Cada entrega guarda su precio,
+//   así un cambio de precio después no cambia lo anterior.
+// - Gastos de afuera (luz, agua, repuestos…): van a 'gastos' con medio 'afuera' (no tocan la caja).
+// Nada de esto toca la caja, las ventas ni el informe de cierre. Sí suma en Egresos y en la meta
+// del Reporte del mes (cada cosa una sola vez).
+import * as DB from './db.js';
+import * as M from './model.js';
+import { state, SCREENS, ACT, esc, val, num, can, toast, done, openSheet, closeSheet, render, moneyInput, confirmSheet } from './ui.js';
+
+const nombreT = id => DB.get('trabajadores', id)?.nombre || '';
+const nombreMes = ym => { const [y, m] = ym.split('-').map(Number); const s = new Date(y, m - 1, 1).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' }); return s.charAt(0).toUpperCase() + s.slice(1); };
+const fechaCorta = dia => { const [y, m, d] = dia.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('es-CL'); };
+const tsDe = dia => { if (dia === M.hoy()) return Date.now(); const [y, m, d] = dia.split('-').map(Number); return new Date(y, m - 1, d, 12, 0).getTime(); };
+const insumos = () => DB.all('insumos').sort((a, b) => a.nombre.localeCompare(b.nombre));
+export const gastosAfuera = () => DB.all('gastos').filter(g => g.medio === 'afuera');
+
+function fechaOk(id) {
+  const f = val(id) || M.hoy();
+  if (f > M.hoy()) { toast('La fecha no puede ser después de hoy'); return null; }
+  return f;
+}
+
+// ---------- Entregar insumo a un trabajador ----------
+function entregaSheet(insumoId = null) {
+  const ins = insumos();
+  const ts = DB.all('trabajadores').sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const sel = insumoId || ins[0]?.id;
+  openSheet('Entregar a un trabajador', `
+    <label style="margin-top:0">¿Qué le pasaste?</label>
+    <div class="chips" id="enI">${ins.map(x => `<button class="${x.id === sel ? 'on' : ''}" data-act="enIns" data-v="${x.id}" data-p="${x.precio || 0}" style="padding:12px 14px">${esc(x.nombre)}</button>`).join('')}</div>
+    <input id="enNuevo" placeholder="${ins.length ? 'O escribe otra cosa (ej: lentes)' : 'Ej: guantes'}" autocomplete="off" style="margin-top:8px">
+    <label>¿Cuántos?</label>
+    <div class="qty"><button data-act="enMas" data-d="-1">−</button><input id="enCant" type="text" inputmode="decimal" value="1"><button data-act="enMas" data-d="1">+</button></div>
+    <label>Precio de cada uno</label>${moneyInput('enPrecio', DB.get('insumos', sel)?.precio || '')}
+    <label>¿A quién? <small>(opcional)</small></label>
+    <div class="chips" id="enT">${ts.map(t => `<button data-act="chipT" data-v="${t.id}" style="padding:12px 14px">${esc(t.nombre)}</button>`).join('')}</div>
+    <input id="enTNuevo" placeholder="${ts.length ? 'O escribe otro nombre' : 'Nombre del trabajador'}" autocomplete="off" style="margin-top:8px">
+    <label>Fecha <small>(cámbiala si fue otro día)</small></label><input id="enFecha" type="date" value="${M.hoy()}" max="${M.hoy()}">
+    <div class="total-line"><span>Costo</span><b id="enTot">$0</b></div>
+    <button class="btn primary block" id="enOk" style="min-height:60px">Guardar entrega</button>`, {
+    mount: el => {
+      const upd = () => { el.querySelector('#enTot').textContent = M.fmt$(Math.round((num('enCant') || 0) * (num('enPrecio') || 0))); };
+      state._enUpd = upd; upd();
+      el.addEventListener('input', upd);
+      el.querySelector('#enOk').addEventListener('click', () => {
+        const cant = num('enCant'), precio = num('enPrecio') || 0;
+        if (!(cant > 0)) return toast('Escribe cuántos');
+        const nuevo = val('enNuevo').trim();
+        let iid = el.querySelector('#enI .on')?.dataset.v || null;
+        if (nuevo) {
+          const ya = DB.all('insumos').find(x => x.nombre.toLowerCase() === nuevo.toLowerCase());
+          iid = ya ? ya.id : DB.put('insumos', { nombre: nuevo, precio }).id;
+        }
+        if (!iid) return toast('Elige o escribe qué le pasaste');
+        const dia = fechaOk('enFecha'); if (!dia) return;
+        let tid = el.querySelector('#enT .on')?.dataset.v || null;
+        const tn = val('enTNuevo').trim();
+        if (tn) { const ya = DB.all('trabajadores').find(t => t.nombre.toLowerCase() === tn.toLowerCase()); tid = ya ? ya.id : DB.put('trabajadores', { nombre: tn, creado: Date.now() }).id; }
+        const ins = DB.get('insumos', iid);
+        if (precio && ins.precio !== precio) DB.put('insumos', { ...ins, precio }); // el último precio queda como sugerido
+        DB.put('entregas', { ts: tsDe(dia), dia, insumoId: iid, nombre: ins.nombre, cantidad: cant, precio, total: Math.round(cant * precio), trabajadorId: tid, userId: state.user });
+        closeSheet(); render(); done('Entrega anotada', `${M.fmtN(cant)} ${ins.nombre}${tid ? ' · ' + nombreT(tid) : ''} · ${M.fmt$(Math.round(cant * precio))}`);
+      });
+    },
+  });
+}
+ACT.entregar = d => entregaSheet(d && d.id || null);
+ACT.enIns = d => {
+  document.querySelectorAll('#enI button').forEach(b => b.classList.toggle('on', b.dataset.v === d.v));
+  const p = document.getElementById('enPrecio'); if (p) { p.value = Number(d.p) ? M.fmtN(Number(d.p)) : ''; }
+  state._enUpd && state._enUpd();
+};
+ACT.chipT = d => { document.querySelectorAll('#enT button').forEach(b => b.classList.toggle('on', b.dataset.v === d.v && !b.classList.contains('on'))); };
+ACT.enMas = d => { const i = document.getElementById('enCant'); i.value = M.fmtN(Math.max(1, (num('enCant') || 0) + Number(d.d))); state._enUpd && state._enUpd(); };
+ACT.borrarEntrega = d => confirmSheet('¿Borrar esta entrega?', '', 'Borrar', () => { DB.remove('entregas', d.id); render(); }, true);
+
+// ---------- Gasto pagado con plata de afuera ----------
+function gastoAfueraSheet() {
+  M.cargarMotivos();
+  const cats = Object.entries(M.MOTIVOS_SALIDA).filter(([, x]) => x.gasto !== false);
+  openSheet('Gasto pagado por fuera', `
+    <p class="muted small" style="margin-top:0">Para lo que se paga con plata que no es de la caja (luz, agua, repuestos…). No cambia la caja.</p>
+    <label>¿Qué fue?</label>
+    <div class="chips" id="gaC">${cats.map(([k, x]) => `<button class="${k === 'servicios' ? 'on' : ''}" data-act="chip" data-v="${k}" style="padding:12px 14px">${esc(x.nombre)}</button>`).join('')}</div>
+    <label>¿Cuánto?</label>${moneyInput('gaMonto', '')}
+    <label>Detalle <small>(opcional)</small></label><input id="gaDet" placeholder="Ej: cuenta de luz de diciembre">
+    <label>Fecha</label><input id="gaFecha" type="date" value="${M.hoy()}" max="${M.hoy()}">
+    <button class="btn primary block mt" id="gaOk" style="min-height:60px">Guardar gasto</button>`, {
+    mount: el => el.querySelector('#gaOk').addEventListener('click', () => {
+      const monto = num('gaMonto');
+      if (!(monto > 0)) return toast('Escribe el monto');
+      const dia = fechaOk('gaFecha'); if (!dia) return;
+      const k = el.querySelector('#gaC .on')?.dataset.v || 'otro';
+      DB.put('gastos', { ts: tsDe(dia), fecha: dia, catKey: k, categoria: M.MOTIVOS_SALIDA[k].nombre, monto, detalle: val('gaDet'), medio: 'afuera', userId: state.user });
+      closeSheet(); render(); done('Gasto anotado', `${M.MOTIVOS_SALIDA[k].nombre} · ${M.fmt$(monto)}`);
+    }),
+  });
+}
+ACT.gastoAfuera = () => gastoAfueraSheet();
+ACT.borrarGastoAfuera = d => confirmSheet('¿Borrar este gasto?', '', 'Borrar', () => { DB.remove('gastos', d.id); render(); }, true);
+
+// ---------- Lista de insumos y precios ----------
+function insumoSheet(x) {
+  openSheet(x ? 'Cambiar insumo' : 'Nuevo insumo', `
+    <label style="margin-top:0">Nombre</label><input id="isN" value="${esc(x?.nombre || '')}" placeholder="Ej: Guantes" autocomplete="off">
+    <label>Precio de cada uno</label>${moneyInput('isP', x?.precio || '')}
+    <p class="muted small">Cambiar el precio no cambia las entregas ya anotadas.</p>
+    <div class="btns">${x ? `<button class="btn danger" data-act="borrarInsumo" data-id="${x.id}">Borrar</button>` : ''}<button class="btn primary" id="isOk" style="flex:1.5">Guardar</button></div>`, {
+    focus: 'isN',
+    mount: el => el.querySelector('#isOk').addEventListener('click', () => {
+      const nombre = val('isN').trim(); if (!nombre) return toast('Escribe el nombre');
+      DB.put('insumos', { ...(x || {}), nombre, precio: num('isP') || 0 });
+      closeSheet(); render(); toast('Guardado');
+    }),
+  });
+}
+ACT.insumo = d => insumoSheet(d && d.id ? DB.get('insumos', d.id) : null);
+ACT.borrarInsumo = d => confirmSheet('¿Borrar de la lista?', 'Las entregas ya anotadas no cambian.', 'Borrar', () => { DB.remove('insumos', d.id); closeSheet(); render(); }, true);
+ACT.coMes = d => { state.coMes = d.v; render(); };
+
+// ---------- Pantalla ----------
+SCREENS.costos = () => {
+  if (!can('admin')) return { title: 'Costos', html: '' };
+  const hoy = M.hoy().slice(0, 7);
+  const mes = state.coMes || hoy;
+  const ent = DB.all('entregas'), gas = gastosAfuera();
+  const mesG = g => (g.fecha || '').slice(0, 7);
+  const meses = [...new Set([hoy, ...ent.map(x => x.dia.slice(0, 7)), ...gas.map(mesG)])].sort().reverse().slice(0, 12);
+  const eM = ent.filter(x => x.dia.slice(0, 7) === mes), gM = gas.filter(g => mesG(g) === mes);
+  const tE = eM.reduce((a, x) => a + x.total, 0), tGa = gM.reduce((a, x) => a + x.monto, 0), tot = tE + tGa;
+  // Promedio mensual: meses que tienen algo anotado
+  const porMes = {};
+  for (const x of ent) porMes[x.dia.slice(0, 7)] = (porMes[x.dia.slice(0, 7)] || 0) + x.total;
+  for (const g of gas) porMes[mesG(g)] = (porMes[mesG(g)] || 0) + g.monto;
+  const mesesCon = Object.keys(porMes).length;
+  const prom = mesesCon ? Math.round(Object.values(porMes).reduce((a, b) => a + b, 0) / mesesCon) : 0;
+  // Por cosa y por trabajador
+  const porCosa = {}, porT = {};
+  for (const x of eM) {
+    const c = porCosa[x.nombre] ||= { n: 0, total: 0 }; c.n += x.cantidad; c.total += x.total;
+    const k = x.trabajadorId ? nombreT(x.trabajadorId) : 'Sin trabajador';
+    const t = porT[k] ||= {}; t[x.nombre] = (t[x.nombre] || 0) + x.cantidad; t._total = (t._total || 0) + x.total;
+  }
+  const porCat = {};
+  for (const g of gM) { const k = M.MOTIVOS_SALIDA[g.catKey]?.nombre || g.categoria || 'Otro'; porCat[k] = (porCat[k] || 0) + g.monto; }
+  // Precio promedio de cada insumo (de todas sus entregas)
+  const promIns = id => { const xs = ent.filter(x => x.insumoId === id); const n = xs.reduce((a, x) => a + x.cantidad, 0); return n ? Math.round(xs.reduce((a, x) => a + x.total, 0) / n) : 0; };
+  const movs = [...eM.map(x => ({ ts: x.ts, html: `<li><div class="grow"><b>${fechaCorta(x.dia)}</b> · ${M.fmtN(x.cantidad)} ${esc(x.nombre)}${x.trabajadorId ? ` <span class="muted">→ ${esc(nombreT(x.trabajadorId))}</span>` : ''}<div class="muted small">${M.fmt$(x.precio)} c/u</div></div><b>${M.fmt$(x.total)}</b><button class="btn sm danger" data-act="borrarEntrega" data-id="${x.id}" aria-label="Borrar">✕</button></li>` })),
+    ...gM.map(g => ({ ts: g.ts || 0, html: `<li><div class="grow"><b>${fechaCorta(g.fecha)}</b> · ${esc(M.MOTIVOS_SALIDA[g.catKey]?.nombre || g.categoria || 'Gasto')}${g.detalle ? `<div class="muted small">${esc(g.detalle)}</div>` : ''}</div><b>${M.fmt$(g.monto)}</b><button class="btn sm danger" data-act="borrarGastoAfuera" data-id="${g.id}" aria-label="Borrar">✕</button></li>` }))].sort((a, b) => b.ts - a.ts);
+  const ins = insumos();
+  const html = `
+    <p class="muted small" style="margin:0 4px 10px">Lo que se paga con plata que <b>no sale de la caja</b>. No cambia la caja ni las ventas. Sirve para sacar el precio costo de la madera. (Lo que sale de la caja se anota en <b>Egresos</b>.)</p>
+    <div class="chips mb">${meses.map(m => `<button class="${m === mes ? 'on' : ''}" data-act="coMes" data-v="${m}">${nombreMes(m)}</button>`).join('')}</div>
+    <div class="kpis">
+      <div class="kpi"><div class="l">Costos del mes</div><div class="v bad">${M.fmt$(tot)}</div><div class="small muted">Entregas ${M.fmt$(tE)} · gastos ${M.fmt$(tGa)}</div></div>
+      <div class="kpi"><div class="l">Promedio por mes</div><div class="v">${M.fmt$(prom)}</div><div class="small muted">${mesesCon ? `de ${mesesCon} ${mesesCon === 1 ? 'mes' : 'meses'} anotados` : 'aún sin datos'}</div></div>
+    </div>
+    <div class="btns mb"><button class="btn primary" data-act="entregar" style="flex:1;min-height:64px">🧤 Entregar a trabajador</button><button class="btn" data-act="gastoAfuera" style="flex:1;min-height:64px">🧾 Gasto pagado por fuera</button></div>
+    ${Object.keys(porCosa).length ? `<div class="card"><h2>Lo entregado en ${nombreMes(mes)}</h2><table class="t"><tbody>${Object.entries(porCosa).sort((a, b) => b[1].total - a[1].total).map(([k, c]) => `<tr><td><b>${esc(k)}</b> <span class="muted small">× ${M.fmtN(c.n)}</span></td><td class="n">${M.fmt$(c.total)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="card"><h2>Por trabajador</h2><ul class="list">${Object.entries(porT).sort((a, b) => b[1]._total - a[1]._total).map(([k, t]) => `<li><div class="grow"><b>${esc(k)}</b><div class="muted small">${Object.entries(t).filter(([n]) => n !== '_total').map(([n, c]) => `${M.fmtN(c)} ${esc(n)}`).join(' · ')}</div></div><b>${M.fmt$(t._total)}</b></li>`).join('')}</ul></div>` : ''}
+    ${Object.keys(porCat).length ? `<div class="card"><h2>Gastos pagados por fuera</h2><table class="t"><tbody>${Object.entries(porCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${M.fmt$(v)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <div class="card"><h2>Anotado en ${nombreMes(mes)}</h2><ul class="list">${movs.length ? movs.map(x => x.html).join('') : '<li class="muted">Nada anotado este mes.</li>'}</ul></div>
+    <div class="card"><div class="row"><h2 class="grow" style="margin:0">Lista de cosas y precios</h2><button class="btn sm primary" data-act="insumo">＋ Agregar</button></div>
+      <ul class="list mt">${ins.length ? ins.map(x => { const pr = promIns(x.id); return `<li class="tap" data-act="insumo" data-id="${x.id}"><div class="grow"><b>${esc(x.nombre)}</b>${pr && pr !== x.precio ? `<div class="muted small">promedio pagado ${M.fmt$(pr)}</div>` : ''}</div><b>${M.fmt$(x.precio || 0)}</b><button class="btn sm" data-act="entregar" data-id="${x.id}">Entregar</button></li>`; }).join('') : '<li class="muted">Agrega lo que les pasas a los trabajadores (guantes, lentes, etc.) con su precio.</li>'}</ul></div>`;
+  return { title: 'Costos fuera de caja', html };
+};
