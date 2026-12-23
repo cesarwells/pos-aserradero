@@ -77,13 +77,13 @@ ACT.enMas = d => { const i = document.getElementById('enCant'); i.value = M.fmtN
 ACT.borrarEntrega = d => confirmSheet('¿Borrar esta entrega?', '', 'Borrar', () => { DB.remove('entregas', d.id); render(); }, true);
 
 // ---------- Gasto pagado con plata de afuera ----------
-function gastoAfueraSheet() {
+function gastoAfueraSheet(pre = 'servicios') {
   M.cargarMotivos();
   const cats = Object.entries(M.MOTIVOS_SALIDA).filter(([, x]) => x.gasto !== false);
   openSheet('Gasto pagado por fuera', `
     <p class="muted small" style="margin-top:0">Para lo que se paga con plata que no es de la caja (luz, agua, repuestos…). No cambia la caja.</p>
     <label>¿Qué fue?</label>
-    <div class="chips" id="gaC">${cats.map(([k, x]) => `<button class="${k === 'servicios' ? 'on' : ''}" data-act="chip" data-v="${k}" style="padding:12px 14px">${esc(x.nombre)}</button>`).join('')}</div>
+    <div class="chips" id="gaC">${cats.map(([k, x]) => `<button class="${k === pre ? 'on' : ''}" data-act="chip" data-v="${k}" style="padding:12px 14px">${esc(x.nombre)}</button>`).join('')}</div>
     <label>¿Cuánto?</label>${moneyInput('gaMonto', '')}
     <label>Detalle <small>(opcional)</small></label><input id="gaDet" placeholder="Ej: cuenta de luz de diciembre">
     <label>Fecha</label><input id="gaFecha" type="date" value="${M.hoy()}" max="${M.hoy()}">
@@ -98,7 +98,7 @@ function gastoAfueraSheet() {
     }),
   });
 }
-ACT.gastoAfuera = () => gastoAfueraSheet();
+ACT.gastoAfuera = d => gastoAfueraSheet(d && d.v || 'servicios');
 ACT.borrarGastoAfuera = d => confirmSheet('¿Borrar este gasto?', '', 'Borrar', () => { DB.remove('gastos', d.id); render(); }, true);
 
 // ---------- Lista de insumos y precios ----------
@@ -206,6 +206,23 @@ ACT.falta = d => {
 };
 ACT.borrarFalta = d => confirmSheet('¿Borrar esta falta?', 'Ese día vuelve a contarse como trabajado.', 'Borrar', () => { DB.remove('faltas', d.id); render(); }, true);
 
+// ---------- Grupos: Panas (repuestos y arreglos) e Implementos ----------
+// Junta lo de la caja (salidas), lo pagado por otro medio o por fuera (gastos) y las entregas. Cada registro una sola vez.
+const GRUPOS = { panas: ['panas', 'repuestos'], implementos: ['implementos'] };
+function delGrupo(g, desde, hasta) {
+  const ks = GRUPOS[g], r = [];
+  for (const s of DB.all('salidas')) if (ks.includes(s.motivo) && s.dia >= desde && s.dia <= hasta && !s.compraId) r.push({ ts: s.ts, dia: s.dia, que: M.MOTIVOS_SALIDA[s.motivo].nombre, det: s.detalle || '', monto: s.monto, de: 'de la caja' });
+  for (const x of DB.all('gastos')) if (ks.includes(x.catKey) && x.fecha >= desde && x.fecha <= hasta) r.push({ ts: x.ts || 0, dia: x.fecha, que: M.MOTIVOS_SALIDA[x.catKey].nombre, det: x.detalle || '', monto: x.monto, de: x.medio === 'afuera' ? 'plata de afuera' : 'transferencia u otro' });
+  if (g === 'implementos') for (const x of DB.all('entregas')) if (x.dia >= desde && x.dia <= hasta) r.push({ ts: x.ts, dia: x.dia, que: `${M.fmtN(x.cantidad)} ${x.nombre}`, det: x.trabajadorId ? nombreT(x.trabajadorId) : '', monto: x.total, de: 'entregado' });
+  return r.sort((a, b) => b.ts - a.ts);
+}
+function grupoCard(g, titulo, sub, mes, desde, hasta, boton) {
+  const xs = delGrupo(g, desde, hasta), t = xs.reduce((a, x) => a + x.monto, 0);
+  return `<div class="card"><div class="row"><div class="grow"><h2 style="margin:0">${titulo}</h2><div class="muted small">${sub}</div></div><b class="bad" style="font-size:1.3rem">${M.fmt$(t)}</b></div>
+    ${xs.length ? `<details class="mt"><summary style="cursor:pointer;font-weight:600">Ver detalle (${xs.length})</summary><ul class="list">${xs.map(x => `<li><div class="grow"><b>${fechaCorta(x.dia)}</b> · ${esc(x.que)}<div class="muted small">${[x.det, x.de].filter(Boolean).map(esc).join(' · ')}</div></div><b>${M.fmt$(x.monto)}</b></li>`).join('')}</ul></details>` : `<p class="muted small" style="margin:6px 0 0">Nada en ${nombreMes(mes)}.</p>`}
+    ${boton}</div>`;
+}
+
 // ---------- Pantalla ----------
 SCREENS.costos = () => {
   if (!can('admin')) return { title: 'Costos', html: '' };
@@ -251,6 +268,9 @@ SCREENS.costos = () => {
       <div class="kpi"><div class="l">Promedio por mes</div><div class="v">${M.fmt$(prom)}</div><div class="small muted">${mesesCon ? `de ${mesesCon} ${mesesCon === 1 ? 'mes' : 'meses'} anotados` : 'aún sin datos'}</div></div>
     </div>
     <div class="btns mb"><button class="btn primary" data-act="entregar" style="flex:1;min-height:64px">🧤 Entregar a trabajador</button><button class="btn" data-act="gastoAfuera" style="flex:1;min-height:64px">🧾 Gasto pagado por fuera</button></div>
+    ${grupoCard('panas', '🔧 Panas', 'Repuestos y arreglos de máquinas (de la caja y de afuera)', mes, desde, hasta, '<button class="btn block mt" data-act="gastoAfuera" data-v="panas">＋ Anotar pana pagada por fuera</button>')}
+    ${grupoCard('implementos', '🧤 Implementos', 'Guantes y cosas que se entregan a los trabajadores', mes, desde, hasta, '<button class="btn block mt" data-act="entregar">＋ Entregar a trabajador</button>')}
+    <p class="muted small" style="margin:-4px 4px 12px">Si la pana se pagó con plata de la caja, anótala en Egresos como "Panas" o "Repuestos": aparece aquí sola, una sola vez.</p>
     <div class="card"><div class="row"><h2 class="grow" style="margin:0">💼 Sueldos de ${nombreMes(mes)}</h2><button class="btn sm primary" data-act="sueldo">＋ Agregar</button></div>
       <ul class="list mt">${sus.length ? sus.map(x => `<li class="tap" data-act="sueldo" data-id="${x.t.id}"><div class="grow"><b>${esc(x.t.nombre)}</b><div class="muted small">${x.t.sueldo.tipo === 'mes' ? `${M.fmt$(x.t.sueldo.monto)} al mes` : `${M.fmt$(x.t.sueldo.monto)} por día · ${diaTxt(x.t.sueldo.dias || [])} · ${x.dias} ${x.dias === 1 ? 'día' : 'días'}${x.faltas ? ` (${x.faltas} ${x.faltas === 1 ? 'falta' : 'faltas'})` : ''}`}</div></div><b>${M.fmt$(x.monto)}</b></li>`).join('') : '<li class="muted">Agrega a cada trabajador con lo que gana por día o por mes.</li>'}</ul>
       ${sus.length ? `<div class="row" style="margin-top:6px"><span class="grow muted">Total sueldos${mes === hoy ? ' hasta hoy' : ''}</span><b>${M.fmt$(tSu)}</b></div>` : ''}

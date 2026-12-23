@@ -1,7 +1,7 @@
 // Reglas del negocio: nombres, pulgadas, deudas, caja e informe.
 import * as DB from './db.js';
 
-export const VERSION = '55';
+export const VERSION = '56';
 export const LARGOS = ['3,20', '4,10', '5,10'];
 export const TIPOS = { tabla: 'Tabla', tapa: 'Tapa', palo: 'Palo' };
 export const TIPOS_PL = { tabla: 'tablas', tapa: 'tapas', palo: 'palos' };
@@ -17,7 +17,7 @@ export const PAGOS = {
 export const MOTIVOS_SALIDA = {
   bencina: { nombre: 'Combustible', gasto: true },
   panas: { nombre: 'Panas y reparaciones', gasto: true },
-  repuestos: { nombre: 'Repuestos', gasto: true },
+  repuestos: { nombre: 'Repuestos (panas)', gasto: true },
   herramientas: { nombre: 'Herramientas', gasto: true },
   sierras: { nombre: 'Sierras, cadenas y afilado', gasto: true },
   aceite: { nombre: 'Aceite y lubricantes', gasto: true },
