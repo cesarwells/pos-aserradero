@@ -574,17 +574,18 @@ SCREENS.mas = () => {
   const items = [
     ['ventas', '🧾', 'Ventas de hoy', 'Cambiar, devolver o borrar', true],
     ['caja', '🔒', 'Cerrar el día', 'Contar caja e informe', true],
-    ['reportes', '📊', 'Reportes', 'Semana, mes, pulgadas', can('reportes')],
-    ['mes', '📅', 'Reporte del mes', 'Meta, resultado y gastos', can('reportes')],
-    ['egresos', '💸', 'Egresos', 'Toda la plata que sale', can('gastos')],
-    ['movimientos', '🧮', 'Entradas y salidas', 'Todo lo que entra y sale', can('gastos')],
-    ['compras', '🌲', 'Camionadas de madera', 'm³ y costo por m³', can('gastos')],
+    ['reportes', '📊', 'Reportes', 'Semana, mes, pulgadas', can('reportes') && !can('admin')],
+    ['mes', '📅', 'Reporte del mes', 'Meta, resultado y gastos', can('reportes') && !can('admin')],
+    ['egresos', '💸', 'Egresos', 'Toda la plata que sale', can('gastos') && !can('admin')],
+    ['movimientos', '🧮', 'Entradas y salidas', 'Todo lo que entra y sale', can('gastos') && !can('admin')],
+    ['compras', '🌲', 'Camionadas de madera', 'm³ y costo por m³', can('gastos') && !can('admin')],
     ['clientes', '👥', 'Clientes', 'Anotar, editar y borrar', true],
-    ['prestamos', '💸', 'Anticipos a trabajadores', 'Cuánto debe cada uno, por mes', can('prestamos')],
+    ['prestamos', '💸', 'Anticipos a trabajadores', 'Cuánto debe cada uno, por mes', can('prestamos') && !can('admin')],
     ['cubicacion', '📏', 'Cubicación', 'Contar trozos y m³', can('cubicacion')],
     ['productos', '🪵', 'Productos y precios', 'Agregar y editar', can('productos')],
     ['usuarios', '🔑', 'Usuarios', 'Vendedores y claves', can('admin')],
-    ['config', '⚙️', 'Configuración', 'Informe, nube, respaldo', can('admin')],
+    ['finanzas', '💼', 'Finanzas', 'Trabajadores, gastos, reportes y costos', can('admin')],
+    ['config', '⚙️', 'Configuración', 'Clientes, informe, nube, respaldo', can('admin')],
   ].filter(x => x[4]);
   const acabando = DB.all('productos').filter(p => p.acabando && p.activo !== false);
   const html = `

@@ -223,6 +223,63 @@ function grupoCard(g, titulo, sub, mes, desde, hasta, boton) {
     ${boton}</div>`;
 }
 
+// ---------- Todo lo de un trabajador (se muestra en su ficha) ----------
+export function fichaTrabajador(id) {
+  const t = DB.get('trabajadores', id); if (!t) return '';
+  const mes = M.hoy().slice(0, 7), [y, m] = mes.split('-').map(Number);
+  const su = t.sueldo && t.sueldo.monto > 0 ? sueldosPeriodo(mes + '-01', M.hoy(new Date(y, m, 0))).find(x => x.t.id === id) : null;
+  const faltas = DB.all('faltas').filter(f => f.trabajadorId === id).sort((a, b) => a.dia < b.dia ? 1 : -1);
+  const ent = DB.all('entregas').filter(x => x.trabajadorId === id).sort((a, b) => b.ts - a.ts);
+  return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">💼 Sueldo</h2><button class="btn sm" data-act="sueldo" data-id="${id}">${su ? 'Cambiar' : '＋ Poner sueldo'}</button></div>
+      ${su ? `<p style="margin:8px 0 0">${t.sueldo.tipo === 'mes' ? `${M.fmt$(t.sueldo.monto)} al mes` : `${M.fmt$(t.sueldo.monto)} por día · ${diaTxt(t.sueldo.dias || [])}`}</p><p class="muted small" style="margin:4px 0 0">${nombreMes(mes)}: ${t.sueldo.tipo === 'mes' ? '' : `${su.dias} días trabajados${su.faltas ? `, ${su.faltas} ${su.faltas === 1 ? 'falta' : 'faltas'}` : ''} · `}<b>${M.fmt$(su.monto)}</b> hasta hoy</p>` : '<p class="muted small" style="margin:6px 0 0">Sin sueldo anotado.</p>'}
+    </div>
+    <div class="btns mb"><button class="btn" data-act="falta" data-id="${id}" style="flex:1">🚫 Anotar falta</button><button class="btn" data-act="entregarA" data-id="${id}" style="flex:1">🧤 Entregarle algo</button></div>
+    ${faltas.length ? `<div class="card"><h2>🚫 Faltas (${faltas.length})</h2><ul class="list">${faltas.slice(0, 30).map(f => `<li><div class="grow"><b>${fechaCorta(f.dia)}</b>${f.nota ? ` · <span class="muted">${esc(f.nota)}</span>` : ''}</div><button class="btn sm danger" data-act="borrarFalta" data-id="${f.id}" aria-label="Borrar">✕</button></li>`).join('')}</ul></div>` : ''}
+    ${ent.length ? `<div class="card"><h2>🧤 Le entregamos</h2><ul class="list">${ent.slice(0, 30).map(x => `<li><div class="grow"><b>${fechaCorta(x.dia)}</b> · ${M.fmtN(x.cantidad)} ${esc(x.nombre)}</div><b>${M.fmt$(x.total)}</b><button class="btn sm danger" data-act="borrarEntrega" data-id="${x.id}" aria-label="Borrar">✕</button></li>`).join('')}</ul></div>` : ''}`;
+}
+ACT.entregarA = d => { entregaSheet(null); setTimeout(() => { const b = document.querySelector(`#enT button[data-v="${d.id}"]`); if (b) b.classList.add('on'); }, 0); };
+
+// ---------- Trabajadores: todo junto (Configuración → Finanzas → Trabajadores) ----------
+SCREENS.trabajadores = () => {
+  if (!can('admin')) return { title: 'Trabajadores', html: '' };
+  const ts = DB.all('trabajadores').sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const mes = M.hoy().slice(0, 7), [y, m] = mes.split('-').map(Number);
+  const sus = sueldosPeriodo(mes + '-01', M.hoy(new Date(y, m, 0)));
+  const deuda = id => DB.all('salidas').filter(s => s.motivo === 'anticipo' && s.trabajadorId === id).reduce((a, s) => a + s.monto, 0) - DB.all('devprestamos').filter(x => x.trabajadorId === id).reduce((a, x) => a + x.monto, 0);
+  const html = `
+    <p class="muted small" style="margin:0 4px 10px">Todo lo de cada trabajador: anticipos, sueldo, faltas y lo que se le entrega. Toca uno para ver todo lo suyo.</p>
+    <div class="movgrid mb">
+      <button class="btn primary" data-act="prestar">💸 Dar anticipo</button>
+      <button class="btn ok" data-act="devolverPrestamo">Anotar devolución</button>
+      <button class="btn" data-act="falta">🚫 Anotar falta</button>
+      <button class="btn" data-act="entregar">🧤 Entregar algo</button>
+    </div>
+    <div class="card"><div class="row"><h2 class="grow" style="margin:0">Trabajadores</h2><button class="btn sm primary" data-act="sueldo">＋ Agregar</button></div>
+      <ul class="list mt">${ts.length ? ts.map(t => { const su = sus.find(x => x.t.id === t.id), dbt = deuda(t.id); return `<li class="tap" data-act="go" data-to="trabajador" data-id="${t.id}"><div class="grow"><b>${esc(t.nombre)}</b><div class="muted small">${su ? `${t.sueldo.tipo === 'mes' ? M.fmt$(t.sueldo.monto) + ' al mes' : M.fmt$(t.sueldo.monto) + ' por día'} · este mes ${M.fmt$(su.monto)}${su.faltas ? ` · ${su.faltas} ${su.faltas === 1 ? 'falta' : 'faltas'}` : ''}` : 'sin sueldo anotado'}</div></div>${dbt > 0 ? `<span class="pill warn">debe ${M.fmt$(dbt)}</span>` : ''}</li>`; }).join('') : '<li class="muted">Toca "＋ Agregar" para anotar al primero.</li>'}</ul></div>
+    <button class="btn ghost block" data-act="go" data-to="prestamos">📄 Reporte mensual de anticipos (y PDF)</button>`;
+  return { title: 'Trabajadores', html };
+};
+
+// ---------- Finanzas: todo lo de plata en un solo lugar (Configuración → Finanzas) ----------
+SCREENS.finanzas = () => {
+  if (!can('admin')) return { title: 'Finanzas', html: '' };
+  const hoy = M.hoy(), mes = hoy.slice(0, 7);
+  const vend = DB.all('ventas').filter(v => !v.anulada && v.dia >= mes + '-01' && v.dia <= hoy).reduce((a, v) => a + v.total, 0);
+  const it = (to, ic, n, sub) => `<button data-act="go" data-to="${to}"><span class="ic">${ic}</span>${n}<small>${sub}</small></button>`;
+  const html = `
+    <div class="kpis"><div class="kpi"><div class="l">Vendido en ${nombreMes(mes).split(' ')[0].toLowerCase()}</div><div class="v">${M.fmt$(vend)}</div></div>
+      <div class="kpi"><div class="l">Trabajadores</div><div class="v">${DB.all('trabajadores').length}</div></div></div>
+    <h2 style="margin:14px 4px 8px">Resultados</h2>
+    <div class="menu">${it('mes', '📅', 'Reporte del mes', 'Meta, resultado y gastos')}${it('reportes', '📊', 'Reportes de ventas', 'Semana, mes, pulgadas')}${it('movimientos', '🧮', 'Entradas y salidas', 'Toda la plata que entra y sale')}</div>
+    <h2 style="margin:14px 4px 8px">Gente</h2>
+    <div class="menu">${it('trabajadores', '👷', 'Trabajadores', 'Anticipos, sueldos, faltas, guantes')}</div>
+    <h2 style="margin:14px 4px 8px">Gastos</h2>
+    <div class="menu">${it('egresos', '💸', 'Egresos', 'Lo que sale de la caja y otros pagos')}${it('costos', '🔧', 'Gastos de afuera, panas e implementos', 'Luz, agua, repuestos, guantes')}${it('compras', '🌲', 'Camionadas de madera', 'm³ y costo por m³')}</div>
+    <h2 style="margin:14px 4px 8px">Precios</h2>
+    <div class="menu">${it('productos', '💰', 'Precio costo', 'Costo por pulgada y ganancia por producto')}</div>`;
+  return { title: 'Finanzas', html };
+};
+
 // ---------- Pantalla ----------
 SCREENS.costos = () => {
   if (!can('admin')) return { title: 'Costos', html: '' };
@@ -284,5 +341,5 @@ SCREENS.costos = () => {
     <div class="card"><h2>Anotado en ${nombreMes(mes)}</h2><ul class="list">${movs.length ? movs.map(x => x.html).join('') : '<li class="muted">Nada anotado este mes.</li>'}</ul></div>
     <div class="card"><div class="row"><h2 class="grow" style="margin:0">Lista de cosas y precios</h2><button class="btn sm primary" data-act="insumo">＋ Agregar</button></div>
       <ul class="list mt">${ins.length ? ins.map(x => { const pr = promIns(x.id); return `<li class="tap" data-act="insumo" data-id="${x.id}"><div class="grow"><b>${esc(x.nombre)}</b>${pr && pr !== x.precio ? `<div class="muted small">promedio pagado ${M.fmt$(pr)}</div>` : ''}</div><b>${M.fmt$(x.precio || 0)}</b><button class="btn sm" data-act="entregar" data-id="${x.id}">Entregar</button></li>`; }).join('') : '<li class="muted">Agrega lo que les pasas a los trabajadores (guantes, lentes, etc.) con su precio.</li>'}</ul></div>`;
-  return { title: 'Costos fuera de caja', html };
+  return { title: 'Gastos de afuera', html };
 };

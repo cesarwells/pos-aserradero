@@ -66,7 +66,7 @@ export function salidasPeriodo(desde, hasta) {
   for (const s of DB.all('salidas')) {
     if (s.dia < desde || s.dia > hasta || s.compraId) continue; // la camionada se cuenta abajo
     const mo = M.MOTIVOS_SALIDA[s.motivo] || { nombre: s.motivo, gasto: true };
-    r.push({ ts: s.ts, dia: s.dia, cat: mo.nombre, gasto: mo.gasto !== false, aparte: mo.gasto === false, monto: s.monto, origen: 'caja', detalle: s.detalle || '', userId: s.userId, col: 'salidas', id: s.id, pagado: true });
+    r.push({ ts: s.ts, dia: s.dia, cat: mo.nombre, gasto: mo.gasto !== false, aparte: mo.gasto === false, monto: s.monto, origen: s.fueraCaja ? 'afuera' : 'caja', detalle: s.detalle || '', userId: s.userId, col: 'salidas', id: s.id, pagado: true });
   }
   for (const g of DB.all('gastos')) {
     const f = g.fecha || ''; if (f < desde || f > hasta) continue;

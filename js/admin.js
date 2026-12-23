@@ -311,8 +311,7 @@ SCREENS.config = () => {
   const s = DB.syncState;
   const notif = typeof Notification === 'undefined' ? 'no' : Notification.permission;
   const html = `
-    <button class="btn block mb" data-act="go" data-to="costos" style="min-height:60px;font-size:1.1rem">🧤 Costos fuera de caja <small class="muted">(guantes, luz, agua…)</small></button>
-    <button class="btn block mb" data-act="go" data-to="clientes" style="min-height:60px;font-size:1.1rem">👥 Clientes <small class="muted">(${DB.all('clientes').filter(c => !c.oculto).length})</small></button>
+        <button class="btn block mb" data-act="go" data-to="clientes" style="min-height:60px;font-size:1.1rem">👥 Clientes <small class="muted">(${DB.all('clientes').filter(c => !c.oculto).length})</small></button>
     <div class="card">
       <h2>Negocio e informe</h2>
       <label>Nombre del negocio</label><input id="cfNeg" value="${esc(cfg.negocio || '')}">

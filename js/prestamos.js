@@ -6,6 +6,7 @@ import * as DB from './db.js';
 import * as M from './model.js';
 import { state, SCREENS, ACT, esc, val, num, can, segDeudas, toast, done, openSheet, closeSheet, go, render, moneyInput, confirmSheet } from './ui.js';
 import { AVISOS } from './notify.js';
+import { fichaTrabajador } from './costos.js';
 
 const nombreT = id => DB.get('trabajadores', id)?.nombre || 'Trabajador';
 const prestamosDe = id => DB.all('salidas').filter(s => s.motivo === 'anticipo' && s.trabajadorId === id);
@@ -50,20 +51,28 @@ export function prestarSheet(trabajadorId = null) {
     ${elegirTrabajador(trabajadorId)}
     <label>¿Cuánto se le adelantó?</label>${moneyInput('ptMonto', '')}
     ${campoFecha('ptFecha')}
+    <label>¿Salió de la caja?</label>
+    <div class="chips" id="ptCaja"><button class="on" data-act="chip" data-v="si" style="padding:12px 16px">Sí, de la caja</button><button data-act="chip" data-v="no" style="padding:12px 16px">No, de otra plata</button></div>
     <label>Nota <small>(opcional)</small></label><input id="ptNota" placeholder="Ej: anticipo de sueldo">
-    <p class="muted small" style="margin:8px 0 0">La plata sale de la caja.</p>
+    <p class="muted small" style="margin:8px 0 0" id="ptInfo">La plata sale de la caja de ese día.</p>
     <button class="btn primary block mt" id="ptOk" style="min-height:60px">Guardar anticipo</button>`, {
-    mount: el => el.querySelector('#ptOk').addEventListener('click', () => {
+    mount: el => {
+      // Fecha pasada o caja cerrada: por defecto NO toca la caja (para no descuadrar cajas ya cerradas)
+      const ajustar = () => { const f = val('ptFecha') || M.hoy(), cj = DB.get('cajas', f); const enCaja = f === M.hoy() && cj && !cj.cerrada; el.querySelectorAll('#ptCaja button').forEach(b => b.classList.toggle('on', b.dataset.v === (enCaja ? 'si' : 'no'))); };
+      ajustar(); el.querySelector('#ptFecha').addEventListener('change', ajustar);
+      el.querySelector('#ptOk').addEventListener('click', () => {
       const monto = num('ptMonto');
       if (!(monto > 0)) return toast('Escribe el monto');
       const tid = trabajadorElegido(el);
       if (!tid) return toast('Elige o escribe el trabajador');
       const dia = fechaElegida('ptFecha'); if (!dia) return;
       const nota = val('ptNota');
-      const s = DB.put('salidas', { ts: tsDe(dia), dia, motivo: 'anticipo', monto, trabajadorId: tid, detalle: nombreT(tid) + (nota ? ' · ' + nota : ''), userId: state.user, ...(dia !== M.hoy() ? { otraFecha: true, anotadaTs: Date.now() } : {}) });
+      const fuera = el.querySelector('#ptCaja .on')?.dataset.v === 'no';
+      const s = DB.put('salidas', { ...(fuera ? { fueraCaja: true } : {}), ts: tsDe(dia), dia, motivo: 'anticipo', monto, trabajadorId: tid, detalle: nombreT(tid) + (nota ? ' · ' + nota : ''), userId: state.user, ...(dia !== M.hoy() ? { otraFecha: true, anotadaTs: Date.now() } : {}) });
       AVISOS.salida(s);
-      closeSheet(); render(); done('Anticipo anotado', `${nombreT(tid)} · ${M.fmt$(monto)}`);
-    }),
+      closeSheet(); render(); done('Anticipo anotado', `${nombreT(tid)} · ${M.fmt$(monto)}${fuera ? ' · no tocó la caja' : ''}`);
+      });
+    },
   });
 }
 ACT.prestar = d => prestarSheet(d.id || null);
@@ -184,6 +193,8 @@ SCREENS.trabajador = ({ id }) => {
       <div class="muted small">Anticipos en total ${M.fmt$(d.prestado)} · devolvió ${M.fmt$(d.devuelto)}</div>
       <div class="btns mt"><button class="btn primary" data-act="prestar" data-id="${id}" style="flex:1">💸 Dar anticipo</button><button class="btn ok" data-act="devolverPrestamo" data-id="${id}" style="flex:1">💵 Devolución</button></div>
     </div>
+    ${can('admin') ? fichaTrabajador(id) : ''}
+    ${mov.length ? '<h2 style="margin:16px 4px 8px">💸 Anticipos y devoluciones</h2>' : ''}
     ${Object.keys(porMes).sort().reverse().map(m => {
       const l = porMes[m];
       const p = l.filter(x => x.tipo === 'p').reduce((a, x) => a + x.x.monto, 0), dv = l.filter(x => x.tipo === 'd').reduce((a, x) => a + x.x.monto, 0);
@@ -192,7 +203,7 @@ SCREENS.trabajador = ({ id }) => {
         : `<li><div class="grow"><b>Devolvió</b> <span class="muted small">${x.x.medio === 'sueldo' ? 'descontado del sueldo' : 'en efectivo'}</span><div class="muted small">${fechaCorta(x.dia)} · ${esc(usuarioNombre(x.x.userId))}${x.x.nota ? ' · ' + esc(x.x.nota) : ''}</div></div><b class="ok">−${M.fmt$(x.x.monto)}</b>${can('admin') ? `<button class="btn sm danger" data-act="borrarDevPrestamo" data-id="${x.x.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('')}</ul></div>`;
     }).join('') || '<div class="card muted">Sin movimientos.</div>'}
     ${can('admin') ? `<button class="btn ghost block" data-act="renombrarTrabajador" data-id="${id}">Cambiar nombre</button>` : ''}`;
-  return { title: 'Anticipos', html };
+  return { title: esc(t.nombre), html };
 };
 const usuarioNombre = id => DB.get('usuarios', id)?.nombre || '';
 ACT.borrarDevPrestamo = d => confirmSheet('¿Borrar esta devolución?', 'La deuda del trabajador volverá a subir.', 'Borrar', () => { DB.remove('devprestamos', d.id); render(); }, true);

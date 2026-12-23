@@ -1,7 +1,7 @@
 // Reglas del negocio: nombres, pulgadas, deudas, caja e informe.
 import * as DB from './db.js';
 
-export const VERSION = '60';
+export const VERSION = '61';
 export const LARGOS = ['3,20', '4,10', '5,10'];
 export const TIPOS = { tabla: 'Tabla', tapa: 'Tapa', palo: 'Palo' };
 export const TIPOS_PL = { tabla: 'tablas', tapa: 'tapas', palo: 'palos' };
@@ -183,7 +183,7 @@ export function datosDia(dia) {
   cargarMotivos();
   const ventas = DB.all('ventas').filter(v => v.dia === dia && !v.anulada).sort((a, b) => a.ts - b.ts);
   const abonos = DB.all('abonos').filter(a => a.dia === dia && a.estado !== 'rechazado');
-  const salidas = DB.all('salidas').filter(s => s.dia === dia).sort((a, b) => a.ts - b.ts);
+  const salidas = DB.all('salidas').filter(s => s.dia === dia && !s.fueraCaja).sort((a, b) => a.ts - b.ts);
   const caja = DB.get('cajas', dia);
   const porPago = { efectivo: 0, transferencia: 0, tarjeta: 0, fiado: 0 };
   let total = 0;
