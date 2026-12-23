@@ -267,7 +267,10 @@ ACT.reabrir = () => {
 const DENOM = [[100000, 'Fardo $100.000', 'fardo'], [20000, '$20.000', 'b'], [10000, '$10.000', 'b'], [5000, '$5.000', 'b'], [2000, '$2.000', 'b'], [1000, '$1.000', 'b'], [500, '$500', 'm'], [100, '$100', 'm'], [50, '$50', 'm'], [10, '$10', 'm']];
 // Dibujos de los billetes y monedas (colores de cada uno; no son imágenes reales)
 const COLOR_BILLETE = { 1000: ['#3f8fc0', '#bfe0f2'], 2000: ['#7a4c9c', '#dccbea'], 5000: ['#c23b6e', '#f3c9d8'], 10000: ['#2f4f9a', '#c7d1ef'], 20000: ['#d77b23', '#f7d9b8'] };
+// Fotos chicas de billetes y monedas (img/plata). Los que faltan siguen con dibujo.
+const FOTO_PLATA = { 1000: 'b1000', 2000: 'b2000', 5000: 'b5000', 20000: 'b20000', 10: 'm10', 50: 'm50' };
 function dibujoPlata(v, k) {
+  if (FOTO_PLATA[v]) return k === 'm' ? `<img src="img/plata/${FOTO_PLATA[v]}.webp" width="40" height="40" alt="" style="flex:none">` : `<img src="img/plata/${FOTO_PLATA[v]}.webp" width="66" height="34" alt="" style="flex:none;object-fit:cover;border-radius:3px;box-shadow:0 1px 2px #0003">`;
   if (k === 'm') {
     const bi = v >= 100, ext = v === 500 ? '#d9b24a' : v === 100 ? '#bfc3c7' : '#c98a4b', inn = v === 500 ? '#c6cacd' : v === 100 ? '#d9b24a' : ext;
     return `<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="${ext}" stroke="#00000033"/>${bi ? `<circle cx="20" cy="20" r="12" fill="${inn}"/>` : '<circle cx="20" cy="20" r="14" fill="none" stroke="#00000022"/>'}<text x="20" y="24.5" font-size="${v >= 100 ? 11 : 12}" font-weight="700" text-anchor="middle" fill="#3a2a10">${v}</text></svg>`;
