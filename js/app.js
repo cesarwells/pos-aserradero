@@ -553,18 +553,44 @@ ACT.retomar = d => {
   render(); ACT.verCarro();
 };
 
+// Vuelve a la hoja desde donde se cambió la línea (carro o cobro)
+function volver() { if (!state.cart.length) return closeSheet(); state._hoja === 'carro' ? ACT.verCarro() : cobrar(); }
 ACT.verCarro = () => {
-  const total = state.cart.reduce((s, l) => s + l.total, 0);
-  openSheet('Lo que lleva', `<ul class="list">${state.cart.map((l, i) => `<li><div class="grow"><b>${esc(M.nombreLinea(l))}</b>${l.kind === 'madera' ? ` <span class="pill">${l.largo} m</span>` : ''}<div class="muted small">${M.fmt$(l.precio)} c/u${l.despacho ? ' + despacho ' + M.fmt$(l.despacho) : ''}</div></div><b>${M.fmt$(l.total)}</b><button class="btn sm danger" data-act="quitarLinea" data-i="${i}" aria-label="Quitar">✕</button></li>`).join('')}</ul>
+  state._hoja = 'carro';
+  const neto = state.cart.reduce((s, l) => s + l.total, 0);
+  const iva = state.conIva ? Math.round(neto * 0.19) : 0;
+  const desc = Math.min(state.descuento || 0, neto + iva);
+  const total = neto + iva - desc;
+  // Resumen: piezas y pulgadas separadas por largo
+  const porLargo = {};
+  let otros = 0;
+  for (const l of state.cart) {
+    if (l.kind === 'madera') { const g = porLargo[l.largo] ||= { piezas: 0, pulg: 0 }; g.piezas += l.cantidad; g.pulg += l.pulgadas || 0; }
+    else otros++;
+  }
+  const resumen = [...Object.entries(porLargo).map(([lg, g]) => `<span class="pill">${lg} m: <b>${M.fmtN(g.piezas)}</b> ${g.piezas === 1 ? 'pieza' : 'piezas'} · <b>${M.fmtN(Math.round(g.pulg * 10) / 10)}</b> pulg.</span>`), otros ? `<span class="pill">${otros} ${otros === 1 ? 'otro producto' : 'otros productos'}</span>` : ''].filter(Boolean).join(' ');
+  openSheet('Lo que lleva', `
+    <div class="card" style="padding:10px 12px">${state.cart.map((l, i) => `<div class="cobrolinea"><button class="grow nm" data-act="editarLinea" data-i="${i}"><b>${esc(M.nombreProducto(l))}</b>${l.kind === 'madera' ? ` · ${l.largo} m` : ''}<small>${M.fmt$(l.precio)} c/u${l.despacho ? ' + despacho ' + M.fmt$(l.despacho) : ''} · toca para cambiar</small></button><button class="q" data-act="lineaMas" data-i="${i}" data-d="-1">−</button><b class="c">${M.fmtN(l.cantidad)}</b><button class="q" data-act="lineaMas" data-i="${i}" data-d="1">+</button><b class="t">${M.fmt$(l.total)}</b></div>`).join('')}
+      ${resumen ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">${resumen}</div>` : ''}
+      <button class="btn sm" data-act="seguirAgregando" style="width:100%;margin-top:10px">＋ Agregar más productos</button>
+    </div>
+    <div class="btns" style="margin-top:-4px">
+      <button class="btn sm ${state.conIva ? 'primary' : ''}" data-act="toggleIva" style="flex:1">${state.conIva ? '✔ Con IVA · quitar' : '＋ Agregar IVA (19%)'}</button>
+      <button class="btn sm ${desc ? 'primary' : ''}" data-act="descuento" style="flex:1">${desc ? '✔ Descuento ' + M.fmt$(desc) : '💲 Hacer descuento'}</button>
+    </div>
+    ${iva || desc ? `<div class="row small"><span class="grow muted">Productos</span><b>${M.fmt$(neto)}</b></div>` : ''}
+    ${iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>+${M.fmt$(iva)}</b></div>` : ''}
+    ${desc ? `<div class="row small ok"><span class="grow">Descuento</span><b>−${M.fmt$(desc)}</b></div>` : ''}
     <div class="total-line"><span>Total</span><b>${M.fmt$(total)}</b></div>
     <div class="btns"><button class="btn danger" data-act="vaciarCarro">Borrar todo</button>${state.armandoPedido || state.pedidoEntrega ? '' : '<button class="btn" data-act="enEspera">⏸ En espera</button>'}<button class="btn ok" data-act="cobrar" style="flex:1.5">Cobrar ›</button></div>`);
 };
-ACT.quitarLinea = d => { state.cart.splice(Number(d.i), 1); render(); if (state.cart.length) ACT.verCarro(); else closeSheet(); };
-ACT.vaciarCarro = () => { state.cart = []; state.descuento = 0; closeSheet(); render(); };
+ACT.quitarLinea = d => { state.cart.splice(Number(d.i), 1); render(); volver(); };
+ACT.vaciarCarro = () => { state.cart = []; state.descuento = 0; state.conIva = false; closeSheet(); render(); };
 
 // Cobro
 function cobrar() {
   if (!state.cart.length) return;
+  state._hoja = 'cobro';
   const neto = state.cart.reduce((s, l) => s + l.total, 0);
   const iva = state.conIva ? Math.round(neto * 0.19) : 0;
   const bruto = neto + iva;
@@ -603,8 +629,8 @@ function setLinea(i, cant, precio) {
 }
 ACT.lineaMas = d => {
   const i = Number(d.i), l = state.cart[i]; const n = l.cantidad + Number(d.d);
-  if (n <= 0) return confirmSheet('¿Quitar este producto?', esc(M.nombreLinea(l)), 'Quitar', () => { state.cart.splice(i, 1); render(); if (state.cart.length) cobrar(); }, true);
-  setLinea(i, n, l.precio); render(); cobrar();
+  if (n <= 0) return confirmSheet('¿Quitar este producto?', esc(M.nombreLinea(l)), 'Quitar', () => { state.cart.splice(i, 1); render(); volver(); }, true);
+  setLinea(i, n, l.precio); render(); volver();
 };
 ACT.editarLinea = d => {
   const i = Number(d.i), l = state.cart[i];
@@ -623,13 +649,13 @@ ACT.editarLinea = d => {
         const q = num('elQ'), p = num('elP');
         if (!(q > 0)) return toast('Escribe la cantidad');
         if (isNaN(p) || p < 0) return toast('Escribe el precio');
-        setLinea(i, q, p); render(); cobrar();
+        setLinea(i, q, p); render(); volver();
       });
     },
   });
 };
 ACT.elMas = d => { const i = document.getElementById('elQ'); const n = Math.max(1, (num('elQ') || 0) + Number(d.d)); i.value = M.fmtN(n); state._elUpd(); };
-ACT.elQuitar = d => { state.cart.splice(Number(d.i), 1); render(); state.cart.length ? cobrar() : closeSheet(); };
+ACT.elQuitar = d => { state.cart.splice(Number(d.i), 1); render(); volver(); };
 ACT.vuelto = d => {
   const total = Number(d.t);
   const sug = [...new Set([Math.ceil(total / 1000) * 1000, Math.ceil(total / 5000) * 5000, Math.ceil(total / 10000) * 10000, 20000, 50000].filter(x => x > total))].sort((a, b) => a - b).slice(0, 4);
@@ -707,11 +733,11 @@ ACT.dvResto = d => {
 };
 ACT.vuSet = d => { const i = document.getElementById('vuR'); i.value = Number(d.v).toLocaleString('es-CL'); state._vuUpd(); };
 ACT.seguirAgregando = () => { closeSheet(); render(); toast('Elige otro producto'); };
-ACT.toggleIva = () => { state.conIva = !state.conIva; cobrar(); };
+ACT.toggleIva = () => { state.conIva = !state.conIva; volver(); };
 ACT.descuento = () => {
   const neto = state.cart.reduce((s, l) => s + l.total, 0);
   const bruto = neto + (state.conIva ? Math.round(neto * 0.19) : 0);
-  descuentoSheet(bruto, state.descuento || 0, d => { state.descuento = d; cobrar(); }, cobrar);
+  descuentoSheet(bruto, state.descuento || 0, d => { state.descuento = d; volver(); }, volver);
 };
 // Hoja para dejar una venta en otro valor: se escribe el total final
 export function descuentoSheet(bruto, actual, onOk, onCancel) {
