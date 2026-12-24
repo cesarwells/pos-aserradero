@@ -175,8 +175,8 @@ function renderApp() {
 }
 // El carro actual también se guarda en el celular, por si la app se recarga
 const LS_CARRO = 'pos_aserradero_carro_v1';
-try { const c = JSON.parse(localStorage.getItem(LS_CARRO) || 'null'); if (c && c.cart && c.cart.length) { state.cart = c.cart; state.conIva = !!c.conIva; state.descuento = c.descuento || 0; state.cartNombre = c.nombre || ''; } } catch {}
-const guardarCarro = () => { if (!state.cart.length) state.cartNombre = ''; try { localStorage.setItem(LS_CARRO, JSON.stringify({ cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0, nombre: state.cartNombre || '' })); } catch {} };
+try { const c = JSON.parse(localStorage.getItem(LS_CARRO) || 'null'); if (c && c.cart && c.cart.length) { state.cart = c.cart; state.conIva = !!c.conIva; state.descuento = c.descuento || 0; state.cartNombre = c.nombre || ''; state.cartFecha = c.fecha || null; state.cartFechaCaja = !!c.fechaCaja; } } catch {}
+const guardarCarro = () => { if (!state.cart.length) { state.cartNombre = ''; state.cartFecha = null; state.cartFechaCaja = false; } try { localStorage.setItem(LS_CARRO, JSON.stringify({ cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0, nombre: state.cartNombre || '', fecha: state.cartFecha || null, fechaCaja: !!state.cartFechaCaja })); } catch {} };
 window.addEventListener('pagehide', guardarCarro);
 setRender(() => { guardarCarro(); renderApp(); });
 
@@ -558,6 +558,39 @@ ACT.retomar = d => {
 
 // Vuelve a la hoja desde donde se cambió la línea (carro o cobro)
 function volver() { if (!state.cart.length) return closeSheet(); state._hoja === 'carro' ? ACT.verCarro() : cobrar(); }
+// Venta atrasada (solo admin): la venta queda en otro día. Por defecto no toca la caja de ese día.
+function fechaFila() {
+  if (state.armandoPedido || state.pedidoEntrega || !can('admin')) return '';
+  const f = state.cartFecha;
+  if (!f || f === M.hoy()) return `<div class="row mb" style="gap:8px"><span class="grow">📅 Fecha: <b>hoy</b></span><button class="btn sm" data-act="fechaCarro">Cambiar fecha</button></div>`;
+  return `<div class="banner warn mb"><span style="font-size:1.4rem">📅</span><div class="grow"><b>Venta del ${esc(M.fechaLarga(f).toLowerCase())}</b><div class="small">${state.cartFechaCaja ? 'La plata en efectivo se suma a la caja de ese día.' : 'No toca la caja (ni la de hoy ni la de ese día).'}</div></div><button class="btn sm" data-act="fechaCarro">Cambiar</button></div>`;
+}
+ACT.fechaCarro = () => {
+  const hoy = M.hoy();
+  let caja = !!state.cartFechaCaja;
+  openSheet('¿De qué día es la venta?', `
+    <label>Fecha de la venta</label>
+    <input id="fcF" type="date" value="${state.cartFecha || hoy}" max="${hoy}">
+    <div id="fcCaja" class="mt">
+      <label>¿La plata en efectivo entró a la caja de ese día?</label>
+      <div class="chips" id="fcC"><button data-act="chip" data-v="no" class="${caja ? '' : 'on'}" style="padding:12px 14px">No, no toca la caja</button><button data-act="chip" data-v="si" class="${caja ? 'on' : ''}" style="padding:12px 14px">Sí, sumarla a esa caja</button></div>
+    </div>
+    <div class="btns mt"><button class="btn" id="fcHoy">Volver a hoy</button><button class="btn primary" id="fcOk" style="flex:1.5;min-height:58px">Listo</button></div>`, {
+    mount: el => {
+      const f = el.querySelector('#fcF');
+      const upd = () => { el.querySelector('#fcCaja').style.display = f.value && f.value !== hoy ? '' : 'none'; };
+      f.addEventListener('change', upd); upd();
+      el.querySelector('#fcC').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) caja = b.dataset.v === 'si'; });
+      el.querySelector('#fcHoy').addEventListener('click', () => { state.cartFecha = null; state.cartFechaCaja = false; render(); volver(); });
+      el.querySelector('#fcOk').addEventListener('click', () => {
+        const v = f.value || hoy;
+        if (v > hoy) return toast('La fecha no puede ser después de hoy');
+        state.cartFecha = v === hoy ? null : v; state.cartFechaCaja = v === hoy ? false : caja;
+        render(); volver();
+      });
+    },
+  });
+};
 ACT.verCarro = () => {
   state._hoja = 'carro';
   const neto = state.cart.reduce((s, l) => s + l.total, 0);
@@ -573,6 +606,7 @@ ACT.verCarro = () => {
   }
   const resumen = [...Object.entries(porLargo).map(([lg, g]) => `<span class="pill">${lg} m: <b>${M.fmtN(g.piezas)}</b> ${g.piezas === 1 ? 'pieza' : 'piezas'} · <b>${M.fmtN(Math.round(g.pulg * 10) / 10)}</b> pulg.</span>`), otros ? `<span class="pill">${otros} ${otros === 1 ? 'otro producto' : 'otros productos'}</span>` : ''].filter(Boolean).join(' ');
   openSheet('Lo que lleva', `
+    ${fechaFila()}
     ${state.armandoPedido || state.pedidoEntrega ? '' : `<div class="row mb" style="gap:8px"><span class="grow">👤 ${state.cartNombre ? `Venta de <b>${esc(state.cartNombre)}</b>` : '<span class="muted">Sin nombre</span>'}</span><button class="btn sm" data-act="nombreCarro">${state.cartNombre ? 'Cambiar' : 'Ponerle nombre'}</button></div>`}
     <div class="card" style="padding:10px 12px">${state.cart.map((l, i) => `<div class="cobrolinea"><button class="grow nm" data-act="editarLinea" data-i="${i}"><b>${esc(M.nombreProducto(l))}</b>${l.kind === 'madera' ? ` · ${l.largo} m` : ''}<small>${M.fmt$(l.precio)} c/u${l.despacho ? ' + despacho ' + M.fmt$(l.despacho) : ''} · toca para cambiar</small></button><button class="q" data-act="lineaMas" data-i="${i}" data-d="-1">−</button><b class="c">${M.fmtN(l.cantidad)}</b><button class="q" data-act="lineaMas" data-i="${i}" data-d="1">+</button><b class="t">${M.fmt$(l.total)}</b></div>`).join('')}
       ${resumen ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">${resumen}</div>` : ''}
@@ -615,6 +649,7 @@ function cobrar() {
   const enCarro = new Set(state.cart.map(k));
   const parecidos = pe ? [] : DB.all('pedidos').filter(p => (p.estado === 'pendiente' || p.estado === 'listo') && p.items.length && p.items.every(l => enCarro.has(k(l))));
   openSheet(pe && !resto ? 'Entregar pedido' : '¿Cómo pagó?', `
+    ${fechaFila()}
     ${parecidos.map(p => `<div class="banner warn" style="margin-bottom:10px"><div class="grow">¿Es el <b>pedido #${p.num || ''}</b> de ${esc(DB.get('clientes', p.clienteId)?.nombre || 'cliente')}? Cóbralo desde el pedido para que no quede pendiente.</div><button class="btn sm primary" data-act="cobrarParecido" data-id="${p.id}">Es ese</button></div>`).join('')}
     <div class="card" style="padding:10px 12px">${state.cart.map((l, i) => `<div class="cobrolinea"><button class="grow nm" data-act="editarLinea" data-i="${i}"><b>${esc(M.nombreProducto(l))}</b>${l.kind === 'madera' ? ` · ${l.largo} m` : ''}<small>${M.fmt$(l.precio)} c/u · toca para cambiar</small></button><button class="q" data-act="lineaMas" data-i="${i}" data-d="-1">−</button><b class="c">${M.fmtN(l.cantidad)}</b><button class="q" data-act="lineaMas" data-i="${i}" data-d="1">+</button><b class="t">${M.fmt$(l.total)}</b></div>`).join('')}
     ${iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>+${M.fmt$(iva)}</b></div>` : ''}
@@ -847,11 +882,12 @@ ACT.pagar = d => {
 };
 // Fecha de la venta: hoy, o el día elegido al fiar (queda a mediodía de ese día y se marca)
 function fechaVenta() {
-  const f = state._fechaVenta;
+  const f = state._fechaVenta || state.cartFecha;
+  const fuera = !state._fechaVenta && state.cartFecha && !state.cartFechaCaja;
   state._fechaVenta = null;
   if (!f || f === M.hoy()) return { ts: Date.now(), dia: M.hoy() };
   const [y, m, d] = f.split('-').map(Number);
-  return { ts: new Date(y, m - 1, d, 12, 0).getTime(), dia: f, otraFecha: true, anotadaTs: Date.now() };
+  return { ts: new Date(y, m - 1, d, 12, 0).getTime(), dia: f, otraFecha: true, anotadaTs: Date.now(), ...(fuera ? { fueraCaja: true } : {}) };
 }
 // Pedido ya pagado completo con abonos: se entrega sin cobrar nada (queda la venta en $0 con su madera)
 export function entregarPagado() { guardarVenta('efectivo'); }
@@ -914,7 +950,7 @@ ACT.pickCliente = d => {
     openSheet('Confirmar fiado', `
       <p style="margin-top:0;font-size:1.1rem">¿Fiar <b>${M.fmt$(total)}</b> a <b>${esc(c.nombre)}</b>?</p>
       <label>Fecha del fiado <small>(cámbiala si fue otro día)</small></label>
-      <input id="fiFecha" type="date" value="${hoy}" max="${hoy}">
+      <input id="fiFecha" type="date" value="${state.cartFecha || hoy}" max="${hoy}">
       <div class="small muted" id="fiNota" style="margin-top:6px"></div>
       <button class="btn primary block mt" id="fiOk" style="min-height:60px">Sí, fiar</button>`, {
       mount: el => {

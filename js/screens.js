@@ -267,6 +267,7 @@ SCREENS.caja = () => {
       <table class="t"><tbody>
         <tr><td>Sencillo inicial ${!d.caja.cerrada ? '<button class="btn sm ghost" data-act="editarSencillo">cambiar</button>' : ''}</td><td class="n">${M.fmt$(d.sencillo)}</td></tr>
         <tr><td>+ Ventas en efectivo</td><td class="n">${M.fmt$(d.porPago.efectivo)}</td></tr>
+        ${d.efFuera ? `<tr><td>− Ventas atrasadas que no tocan la caja</td><td class="n">${M.fmt$(d.efFuera)}</td></tr>` : ''}
         ${d.abonoEf ? `<tr><td>+ Pagos de fiado en efectivo</td><td class="n">${M.fmt$(d.abonoEf)}</td></tr>` : ''}
         ${d.senaEf ? `<tr><td>+ Abonos de pedidos en efectivo</td><td class="n">${M.fmt$(d.senaEf)}</td></tr>` : ''}
         ${d.devEf ? `<tr><td>+ Devoluciones de anticipos</td><td class="n">${M.fmt$(d.devEf)}</td></tr>` : ''}

@@ -55,10 +55,49 @@ export function completarCatalogo() {
     const nuevo = precioPieza(p.grosor, p.ancho, p.largo);
     if (p.precio === precioViejo(p.grosor, p.ancho, p.largo) && p.precio !== nuevo) DB.put('productos', { ...p, precio: nuevo });
   }
+  quitarRepetidos();
+  // Lo que sigue crea productos: solo después de bajar lo de la nube, para que cada celular
+  // no cree su propia copia. Además usan un id fijo, así dos celulares crean el mismo registro.
+  if (!DB.listoNube()) return;
   // Productos "Pulgada" (agregados después): se suman solos si faltan
   const otros = DB.all('productos', true).filter(p => p.kind !== 'madera');
-  OTROS.forEach((o, i) => { if ((o.unidad === 'pulgada' || o.unidad === 'paquete') && !otros.some(p => keyOtro(p) === keyOtro(o))) DB.put('productos', { kind: 'otro', ...o, activo: true, orden: i + 1 }); });
-  CATALOGO.forEach((c, i) => { if (!ex.has(key(c)) && c.tipo === 'palo' && c.grosor === 2 && c.ancho === 2) DB.put('productos', { kind: 'madera', ...c, precio: precioPieza(c.grosor, c.ancho, c.largo), activo: true, destacado: false, orden: 100 + i }); });
+  OTROS.forEach((o, i) => { if ((o.unidad === 'pulgada' || o.unidad === 'paquete') && !otros.some(p => keyOtro(p) === keyOtro(o))) DB.put('productos', { id: idFijo(o), kind: 'otro', ...o, activo: true, orden: i + 1 }); });
+  CATALOGO.forEach((c, i) => { if (!ex.has(key(c)) && c.tipo === 'palo' && c.grosor === 2 && c.ancho === 2) DB.put('productos', { id: 'cat-' + key(c).replace(/[^a-z0-9]+/gi, '-'), kind: 'madera', ...c, precio: precioPieza(c.grosor, c.ancho, c.largo), activo: true, destacado: false, orden: 100 + i }); });
+}
+const idFijo = o => 'cat-' + keyOtro(o).replace(/[^a-z0-9]+/g, '-');
+
+// Productos repetidos (mismo nombre y unidad, o misma medida): queda el más usado. Se borra una
+// copia si tiene el mismo precio que otra que queda, o si nunca se usó y tiene el precio de
+// fábrica. Si tienen precios distintos (los dos puestos a mano o usados) no se tocan.
+export const repetidos = [];
+function quitarRepetidos() {
+  const usos = {};
+  for (const col of ['ventas', 'pedidos', 'esperas']) for (const r of DB.all(col, true)) for (const it of r.items || []) if (it.productoId) usos[it.productoId] = (usos[it.productoId] || 0) + 1;
+  const usados = { has: id => !!usos[id] };
+  const grupos = {};
+  for (const p of DB.all('productos')) {
+    const k = p.kind === 'madera' ? 'm|' + key(p) : 'o|' + keyOtro(p) + '|' + (p.pulgadasPaquete || '');
+    (grupos[k] = grupos[k] || []).push(p);
+  }
+  repetidos.length = 0;
+  for (const g of Object.values(grupos)) {
+    if (g.length < 2) continue;
+    const fabrica = (g[0].kind === 'madera' ? CATALOGO.find(c => key(c) === key(g[0])) : OTROS.find(o => keyOtro(o) === keyOtro(g[0]) && (o.pulgadasPaquete || '') === (g[0].pulgadasPaquete || ''))) || null;
+    const precioFab = fabrica ? (fabrica.precio ?? (g[0].kind === 'madera' ? precioPieza(g[0].grosor, g[0].ancho, g[0].largo) : null)) : null;
+    // Orden: usados primero, luego el id fijo, luego el más antiguo
+    g.sort((a, b) => (usos[b.id] || 0) - (usos[a.id] || 0) || (b.id.startsWith('cat-') ? 1 : 0) - (a.id.startsWith('cat-') ? 1 : 0) || String(a.id).localeCompare(String(b.id)));
+    const quedan = [g[0]];
+    for (const p of g.slice(1)) {
+      // Las ventas guardan su propia copia del producto: borrar una copia repetida no las cambia.
+      const igual = quedan.find(q => q.precio === p.precio);
+      if (igual || (!usados.has(p.id) && p.precio === precioFab)) {
+        const q = igual || quedan[0];
+        if (p.destacado && !q.destacado) DB.put('productos', { ...q, destacado: true, orden: Math.min(q.orden ?? 999, p.orden ?? 999) });
+        DB.remove('productos', p.id);
+      } else quedan.push(p);
+    }
+    if (quedan.length > 1) repetidos.push(quedan.map(p => ({ id: p.id, nombre: p.nombre, precio: p.precio, usado: usados.has(p.id) })));
+  }
 }
 
 export function cargarCatalogo() {

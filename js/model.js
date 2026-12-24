@@ -1,7 +1,7 @@
 // Reglas del negocio: nombres, pulgadas, deudas, caja e informe.
 import * as DB from './db.js';
 
-export const VERSION = '69';
+export const VERSION = '70';
 export const LARGOS = ['3,20', '4,10', '5,10'];
 export const TIPOS = { tabla: 'Tabla', tapa: 'Tapa', palo: 'Palo' };
 export const TIPOS_PL = { tabla: 'tablas', tapa: 'tapas', palo: 'palos' };
@@ -210,14 +210,16 @@ export function datosDia(dia) {
   const ajuste = previos.reduce((s, x) => s + (Number(x.diferencia) || 0), 0);
   // Al abrir de nuevo se puede partir con otro monto (se puso o se sacó sencillo)
   const ajusteApertura = previos.reduce((s, x) => s + (x.reabre && x.reabre.monto != null ? x.reabre.monto - (x.queda ?? x.contado ?? 0) : 0), 0);
-  const esperado = sencillo + porPago.efectivo + abonoEf + senaEf + devEf + totalIngresos - totalSalidas + ajuste + ajusteApertura;
+  // Ventas atrasadas anotadas "sin tocar la caja": su efectivo no se espera en la caja
+  const efFuera = ventas.filter(v => v.fueraCaja).reduce((s, v) => s + partes(v).filter(x => x.medio === 'efectivo').reduce((t, x) => t + x.monto, 0), 0);
+  const esperado = -efFuera + sencillo + porPago.efectivo + abonoEf + senaEf + devEf + totalIngresos - totalSalidas + ajuste + ajusteApertura;
   const contado = caja && caja.cerrada ? Number(caja.conteo) || 0 : null;
   const diferencia = contado == null ? null : contado - esperado;
   const diferenciaDia = ajuste + (diferencia || 0);
   // Plata que entró por cada medio (ventas + pagos de fiado + abonos de pedidos)
   const medio = k => porPago[k] + abonos.filter(a => a.medio === k).reduce((t, a) => t + a.monto, 0) + senas.filter(x => x.medio === k).reduce((t, x) => t + x.monto, 0);
   const recibido = { transferencia: medio('transferencia'), tarjeta: medio('tarjeta') };
-  return { recibido, dia, ventas, abonos, salidas, caja, senas, senaEf, senaOtros, porPago, total, abonoEf, abonoOtros, totalSalidas, sencillo, esperado, contado, diferencia, cierres, ajuste, ajusteApertura, diferenciaDia, devPrestamos, devEf, ingresos, totalIngresos };
+  return { efFuera, recibido, dia, ventas, abonos, salidas, caja, senas, senaEf, senaOtros, porPago, total, abonoEf, abonoOtros, totalSalidas, sencillo, esperado, contado, diferencia, cierres, ajuste, ajusteApertura, diferenciaDia, devPrestamos, devEf, ingresos, totalIngresos };
 }
 
 // Agrupa líneas de venta: por largo (madera) y otros

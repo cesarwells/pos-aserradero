@@ -167,6 +167,8 @@ function juntar(nube, base, local) {
 }
 
 let pulledOnce = false;
+// true cuando ya se bajó lo de la nube en esta sesión (o si no hay nube)
+export const listoNube = () => !cloudConfig() || pulledOnce;
 async function pull() {
   const cfg = cloudConfig();
   if (!cfg) return;

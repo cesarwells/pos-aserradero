@@ -3,7 +3,7 @@
 import * as DB from './db.js';
 import * as M from './model.js';
 import { productSVG, ICONOS_OTROS, otroSVG } from './icons.js';
-import { cargarCatalogo, PRECIO_PULGADA } from './catalogo.js';
+import { cargarCatalogo, PRECIO_PULGADA, repetidos } from './catalogo.js';
 import { AVISOS, scriptGoogle, avisar, probarCorreo } from './notify.js';
 import { opcionesCubicacion } from './finanzas.js';
 import { state, SCREENS, ACT, esc, val, num, me, can, PERMISOS, permisoBase, toast, done, openSheet, closeSheet, go, render, moneyInput, avatar, confirmSheet, COLORES, download, copy } from './ui.js';
@@ -18,6 +18,7 @@ SCREENS.productos = () => {
   const vis = prods.filter(p => f === 'todos' || (f === 'otros' ? p.kind !== 'madera' : p.largo === f));
   const ejemplos = prods.filter(p => p.ejemplo).length;
   const html = `
+    ${repetidos.length ? `<div class="banner warn mb"><div class="grow"><b>Productos repetidos con precios distintos</b>${repetidos.map(g => `<div class="small">${esc(g[0].nombre)}: ${g.map(x => M.fmt$(x.precio)).join(' y ')}</div>`).join('')}<div class="small" style="margin-top:4px">Toca el que sobra y bórralo. Las ventas hechas no cambian.</div></div></div>` : ''}
     <div class="btns mb">
       <button class="btn primary" data-act="generador">＋ Agregar maderas</button>
       <button class="btn" data-act="editarOtro">＋ Otro producto</button>
