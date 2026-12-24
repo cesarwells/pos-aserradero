@@ -204,9 +204,9 @@ function renderApp() {
 }
 // El carro actual también se guarda en el celular, por si la app se recarga
 const LS_CARRO = 'pos_aserradero_carro_v1';
-try { const c = JSON.parse(localStorage.getItem(LS_CARRO) || 'null'); if (c && c.cart && c.cart.length) { state.cart = c.cart; state.conIva = !!c.conIva; state.descuento = c.descuento || 0; state.cartNombre = c.nombre || ''; state.cartFecha = c.fecha || null; state.cartFechaCaja = !!c.fechaCaja; } } catch {}
+try { const c = JSON.parse(localStorage.getItem(LS_CARRO) || 'null'); if (c && c.cart && c.cart.length) { state.cart = c.cart; state.conIva = !!c.conIva; state.descuento = c.descuento || 0; state.cartNombre = c.nombre || ''; state.cartFecha = c.fecha || null; state.cartFechaCaja = !!c.fechaCaja; state.cartCliente = c.cliente || null; } } catch {}
 const guardarCarro = () => { if (!state.cart.length && !sheetOpen()) state.conIva = false;
-  if (!state.cart.length) { state.cartNombre = ''; state.cartFecha = null; state.cartFechaCaja = false; } try { localStorage.setItem(LS_CARRO, JSON.stringify({ cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0, nombre: state.cartNombre || '', fecha: state.cartFecha || null, fechaCaja: !!state.cartFechaCaja })); } catch {} };
+  if (!state.cart.length) { state.cartNombre = ''; state.cartFecha = null; state.cartFechaCaja = false; state.cartCliente = null; } try { localStorage.setItem(LS_CARRO, JSON.stringify({ cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0, nombre: state.cartNombre || '', fecha: state.cartFecha || null, fechaCaja: !!state.cartFechaCaja, cliente: state.cartCliente || null })); } catch {} };
 window.addEventListener('pagehide', guardarCarro);
 setRender(() => { guardarCarro(); renderApp(); });
 
@@ -445,7 +445,7 @@ SCREENS.vender = () => {
   return {
     title: 'Vender',
     html: (prods.length ? '' : avisoConectar()) + banners() + franjaEspera() + (prods.length && state.venderTab !== 'top' ? `<div class="seg">${tabsV.map(([k, n]) => `<button class="${state.venderTab === k ? 'on' : ''}" data-act="vTab" data-v="${k}">${n}</button>`).join('')}</div>` : '') + body,
-    after: nItems ? `<div class="cartbar"><button class="grow" style="color:#fff;text-align:left" data-act="verCarro"><div class="small" style="opacity:.8">🛒 ${nItems} ${nItems === 1 ? 'producto' : 'productos'} · ver</div><div class="t">${M.fmt$(total)}</div></button>${state.armandoPedido || state.pedidoEntrega ? '' : '<button class="btn" data-act="enEspera" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.35)">⏸ Espera</button>'}${state.armandoPedido ? '<button class="btn primary" data-act="comoPedido">📋 Guardar pedido</button>' : '<button class="btn ok" data-act="cobrar">Cobrar ›</button>'}</div>` : '',
+    after: nItems ? `<div class="cartbar" data-total="${totalCarro()}"><button class="grow" style="color:#fff;text-align:left" data-act="verCarro"><div class="small" style="opacity:.8">🛒 ${nItems} ${nItems === 1 ? 'producto' : 'productos'} · ver</div><div class="t">${M.fmt$(totalCarro())}</div></button>${state.armandoPedido || state.pedidoEntrega ? '' : '<button class="btn" data-act="enEspera" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.35)">⏸ Espera</button>'}${state.armandoPedido ? '<button class="btn primary" data-act="comoPedido">📋 Guardar pedido</button>' : '<button class="btn ok" data-act="cobrar">Cobrar ›</button>'}</div>` : '',
     mount: () => {
       const q = document.getElementById('qBuscar');
       if (q) {
@@ -607,6 +607,23 @@ ACT.retomar = d => {
 
 // Vuelve a la hoja desde donde se cambió la línea (carro o cobro)
 function volver() { if (!state.cart.length) return closeSheet(); state._hoja === 'carro' ? ACT.verCarro() : cobrar(); }
+// Total del carro tal como se cobra: productos + IVA − descuento
+function totalCarro() {
+  const neto = state.cart.reduce((s, l) => s + l.total, 0);
+  const iva = state.conIva ? Math.round(neto * 0.19) : 0;
+  return neto + iva - Math.min(state.descuento || 0, neto + iva);
+}
+// Cliente de la venta (opcional, con cualquier medio de pago). Si después se fía o es pedido, se usa el mismo.
+function clienteFila() {
+  if (state.pedidoEntrega) return '';
+  const c = state.cartCliente ? DB.get('clientes', state.cartCliente) : null;
+  return `<div class="row mb" style="gap:8px"><span class="grow">👤 Cliente: ${c ? `<b>${esc(c.nombre)}</b>` : '<span class="muted">sin cliente</span>'}</span>${c ? '<button class="btn sm ghost" data-act="quitarClienteCarro" aria-label="Quitar cliente">✕</button>' : ''}<button class="btn sm" data-act="clienteCarro">${c ? 'Cambiar' : 'Agregar cliente'}</button></div>`;
+}
+ACT.clienteCarro = () => {
+  state._eligiendoCliente = true;
+  elegirCliente(id => { state._eligiendoCliente = false; state.cartCliente = id; const c = DB.get('clientes', id); if (c && !state.cartNombre) state.cartNombre = c.nombre; render(); volver(); }, '¿A nombre de quién es la venta?', false);
+};
+ACT.quitarClienteCarro = () => { state.cartCliente = null; render(); volver(); };
 // Venta atrasada (solo admin): la venta queda en otro día. Por defecto no toca la caja de ese día.
 function fechaFila() {
   if (state.armandoPedido || state.pedidoEntrega || !can('admin')) return '';
@@ -656,6 +673,7 @@ ACT.verCarro = () => {
   const resumen = [...Object.entries(porLargo).map(([lg, g]) => `<span class="pill">${lg} m: <b>${M.fmtN(g.piezas)}</b> ${g.piezas === 1 ? 'pieza' : 'piezas'} · <b>${M.fmtN(Math.round(g.pulg * 10) / 10)}</b> pulg.</span>`), otros ? `<span class="pill">${otros} ${otros === 1 ? 'otro producto' : 'otros productos'}</span>` : ''].filter(Boolean).join(' ');
   openSheet('Lo que lleva', `
     ${fechaFila()}
+    ${state.armandoPedido ? '' : clienteFila()}
     ${state.armandoPedido || state.pedidoEntrega ? '' : `<div class="row mb" style="gap:8px"><span class="grow">👤 ${state.cartNombre ? `Venta de <b>${esc(state.cartNombre)}</b>` : '<span class="muted">Sin nombre</span>'}</span><button class="btn sm" data-act="nombreCarro">${state.cartNombre ? 'Cambiar' : 'Ponerle nombre'}</button></div>`}
     <div class="card" style="padding:10px 12px">${state.cart.map((l, i) => `<div class="cobrolinea"><button class="grow nm" data-act="editarLinea" data-i="${i}"><b>${esc(M.nombreProducto(l))}</b>${l.kind === 'madera' ? ` · ${l.largo} m` : ''}<small>${M.fmt$(l.precio)} c/u${l.despacho ? ' + despacho ' + M.fmt$(l.despacho) : ''} · toca para cambiar</small></button><button class="q" data-act="lineaMas" data-i="${i}" data-d="-1">−</button><b class="c">${M.fmtN(l.cantidad)}</b><button class="q" data-act="lineaMas" data-i="${i}" data-d="1">+</button><b class="t">${M.fmt$(l.total)}</b></div>`).join('')}
       ${resumen ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">${resumen}</div>` : ''}
@@ -699,6 +717,7 @@ function cobrar() {
   const parecidos = pe ? [] : DB.all('pedidos').filter(p => (p.estado === 'pendiente' || p.estado === 'listo') && p.items.length && p.items.every(l => enCarro.has(k(l))));
   openSheet(pe && !resto ? 'Entregar pedido' : '¿Cómo pagó?', `
     ${fechaFila()}
+    ${clienteFila()}
     ${parecidos.map(p => `<div class="banner warn" style="margin-bottom:10px"><div class="grow">¿Es el <b>pedido #${p.num || ''}</b> de ${esc(DB.get('clientes', p.clienteId)?.nombre || 'cliente')}? Cóbralo desde el pedido para que no quede pendiente.</div><button class="btn sm primary" data-act="cobrarParecido" data-id="${p.id}">Es ese</button></div>`).join('')}
     <div class="card" style="padding:10px 12px">${state.cart.map((l, i) => `<div class="cobrolinea"><button class="grow nm" data-act="editarLinea" data-i="${i}"><b>${esc(M.nombreProducto(l))}</b>${l.kind === 'madera' ? ` · ${l.largo} m` : ''}<small>${M.fmt$(l.precio)} c/u · toca para cambiar</small></button><button class="q" data-act="lineaMas" data-i="${i}" data-d="-1">−</button><b class="c">${M.fmtN(l.cantidad)}</b><button class="q" data-act="lineaMas" data-i="${i}" data-d="1">+</button><b class="t">${M.fmt$(l.total)}</b></div>`).join('')}
     ${iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>+${M.fmt$(iva)}</b></div>` : ''}
@@ -921,6 +940,7 @@ ACT.efResto = d => {
 };
 
 ACT.pagar = d => {
+  state._eligiendoCliente = false;
   const pe = state.pedidoEntrega ? DB.get('pedidos', state.pedidoEntrega) : null;
   if (d.m === 'efectivo' && !d.directo && aCobrar() > 0) return efectivoSheet(aCobrar());
   if (d.m === 'fiado') {
@@ -954,7 +974,7 @@ function guardarVenta(pago, clienteId = null, pagos = null) {
     const ks = Object.keys(pagos);
     if (ks.length <= 1) { pago = ks[0] || 'efectivo'; pagos = null; } // un solo medio: venta normal
   }
-  const v = DB.put('ventas', M.conNumero('ventas', { ...(pagos ? { pagos } : {}), ...fechaVenta(), userId: state.user, items: state.cart, total, bruto, neto, iva, descuento, sena, pago, ...(state._recibido ? { recibido: state._recibido, vuelto: state._recibido - (pagos ? pagos.efectivo || 0 : total) } : {}), clienteId: pago === 'fiado' || (pagos && pagos.fiado) || pe ? clienteId : null, pedidoId: pe ? pe.id : null }));
+  const v = DB.put('ventas', M.conNumero('ventas', { ...(pagos ? { pagos } : {}), ...fechaVenta(), userId: state.user, items: state.cart, total, bruto, neto, iva, descuento, sena, pago, ...(state._recibido ? { recibido: state._recibido, vuelto: state._recibido - (pagos ? pagos.efectivo || 0 : total) } : {}), clienteId: (pago === 'fiado' || (pagos && pagos.fiado) || pe ? clienteId : null) || state.cartCliente || null, pedidoId: pe ? pe.id : null }));
   if (pe) DB.put('pedidos', { ...pe, estado: 'entregado', reabierto: false, entregadoTs: Date.now(), entregadoPor: state.user, ventaId: v.id });
   if (M.montoPago(v, 'fiado')) AVISOS.fiado(v);
   if (pe) AVISOS.pedidoEntregado(pe, v);
@@ -976,6 +996,8 @@ function guardarVenta(pago, clienteId = null, pagos = null) {
 export function elegirCliente(onPick, titulo = '¿A quién se le fía?', confirmar = true) {
   state._onPick = onPick;
   state._pickConfirm = confirmar;
+  // Si la venta ya tiene cliente, se usa ese sin volver a preguntar (fiado, pedido, lo que falta)
+  if (!state._eligiendoCliente && state.cart.length && state.cartCliente && DB.get('clientes', state.cartCliente)) return ACT.pickCliente({ id: state.cartCliente });
   const lista = () => {
     const q = (val('cBuscar') || '').toLowerCase();
     const cs = DB.all('clientes').filter(c => !c.oculto).filter(c => !q || c.nombre.toLowerCase().includes(q) || (c.telefono || '').includes(q)).sort((a, b) => a.nombre.localeCompare(b.nombre));
@@ -992,7 +1014,7 @@ ACT.pickCliente = d => {
   const c = DB.get('clientes', d.id);
   const fn = state._onPick;
   const peP = state.pedidoEntrega ? DB.get('pedidos', state.pedidoEntrega) : null;
-  const total = Math.max(0, state.cart.reduce((s, l) => s + l.total, 0) - (peP ? senaDe(peP) : 0));
+  const total = Math.max(0, totalCarro() - (peP ? senaDe(peP) : 0));
   if (state.cart.length && state._pickConfirm) {
     // Fiado: se puede elegir la fecha (si se olvidó anotar uno de otro día). Por defecto, hoy.
     const hoy = M.hoy();

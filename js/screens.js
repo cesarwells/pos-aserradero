@@ -94,6 +94,7 @@ SCREENS.cliente = ({ id }) => {
       </div>
     </div>
     ${pedidosPorPagar(id).length ? `<div class="card"><h2>📋 Falta pagar en pedidos</h2><p class="muted small" style="margin-top:0">Se cobra al entregar el pedido.</p>${listaPedidosPorPagar(pedidosPorPagar(id), false)}</div>` : ''}
+    ${(() => { const cp = DB.all('ventas').filter(v => v.clienteId === id && !v.anulada && !M.montoPago(v, 'fiado')).sort((a, b) => b.ts - a.ts); return cp.length ? `<div class="card"><h2>🧾 Compras pagadas (${cp.length})</h2><ul class="list">${cp.slice(0, 30).map(v => `<li class="tap" data-act="verVenta" data-id="${v.id}"><div class="grow"><b>${M.numVenta(v)}</b> <span class="muted small">${new Date(v.ts).toLocaleDateString('es-CL')} ${M.hora(v.ts)} · ${M.pagoTexto(v, false)}</span><div class="small">${v.items.map(it => esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) }))).join(', ')}</div></div><b>${M.fmt$(v.total)}</b></li>`).join('')}</ul></div>` : ''; })()}
     <div class="card"><h2>Movimientos</h2><ul class="list">${mov.length ? mov.map(m => m.tipo === 'v'
       ? `<li><div class="grow"><b>${M.esDev(m.v) ? 'Devolvió' : 'Llevó fiado'} ${M.numVenta(m.v)}</b> <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${esc(usuarioNombre(m.v.userId))}</span><div class="small">${m.v.items.map(it => esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })) + (it.kind === 'madera' ? ` (${it.largo} m)` : '')).join(', ')}</div></div>${m.v.pagos ? `<div class="small muted">Compra de ${M.fmt$(m.v.total)} · ${M.pagoTexto(m.v, false)}</div>` : ''}<b class="${M.montoPago(m.v, 'fiado') < 0 ? 'ok' : 'warn'}">${M.montoPago(m.v, 'fiado') < 0 ? '' : '+'}${M.fmt$(M.montoPago(m.v, 'fiado'))}</b></li>`
       : `<li><div class="grow"><b>Pagó</b> ${m.a.estado === 'pendiente' && can('pagos') ? '<span class="pill warn">por confirmar</span>' : m.a.estado === 'rechazado' ? '<span class="pill bad">rechazado</span>' : ''} <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${M.PAGOS[m.a.medio]?.nombre || ''} · ${esc(usuarioNombre(m.a.userId))}</span>${m.a.nota ? `<div class="small muted">${esc(m.a.nota)}</div>` : ''}</div><b class="ok" style="${m.a.estado === 'rechazado' ? 'text-decoration:line-through;opacity:.5' : ''}">−${M.fmt$(m.a.monto)}</b>${can('admin') ? `<button class="btn sm danger" data-act="borrarAbono" data-id="${m.a.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">Sin movimientos.</li>'}</ul></div>
@@ -570,12 +571,24 @@ ACT.verVenta = d => {
     </div>
     <div class="btns mt">
       <button class="btn" data-act="ventaDescuento" data-id="${v.id}">💲 ${v.descuento ? 'Cambiar descuento' : 'Descuento'}</button>
+      ${!M.montoPago(v, 'fiado') && !v.pedidoId ? `<button class="btn" data-act="ventaCliente" data-id="${v.id}">👤 ${c ? 'Cambiar cliente' : 'Poner cliente'}</button>` : ''}
       <button class="btn" data-act="ventaIva" data-id="${v.id}">${v.iva ? '🧾 Quitar IVA' : '🧾 Agregar IVA'}</button>
       ${hayDevolver ? `<button class="btn" data-act="ventaDevolver" data-id="${v.id}">↩️ Devolución</button>` : ''}
     </div>` : ''}
     ${ed ? `<button class="btn danger block mt" data-act="anularVenta" data-id="${v.id}">Borrar ${dev ? 'esta devolución' : 'esta venta'}</button>` : ''}`);
 };
 
+// Poner o cambiar el cliente de una venta ya pagada (no cambia deudas: solo queda a su nombre)
+ACT.ventaCliente = d => {
+  const v = DB.get('ventas', d.id);
+  state._eligiendoCliente = true;
+  elegirCliente(id => {
+    state._eligiendoCliente = false;
+    const c = DB.get('clientes', id);
+    const nv = registrarCambio(v, `Puso la venta a nombre de ${c?.nombre || 'un cliente'}`, { clienteId: id });
+    closeSheet(); render(); ACT.verVenta({ id: nv.id }); toast('Cliente guardado');
+  }, '¿A nombre de quién es la venta?', false);
+};
 // Poner o quitar el IVA en una venta ya hecha: al quitarlo vuelve al precio exacto sin IVA
 ACT.ventaIva = d => {
   const v = DB.get('ventas', d.id);
