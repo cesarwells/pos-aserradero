@@ -717,7 +717,6 @@ function cobrar() {
   const parecidos = pe ? [] : DB.all('pedidos').filter(p => (p.estado === 'pendiente' || p.estado === 'listo') && p.items.length && p.items.every(l => enCarro.has(k(l))));
   openSheet(pe && !resto ? 'Entregar pedido' : '¿Cómo pagó?', `
     ${fechaFila()}
-    ${clienteFila()}
     ${parecidos.map(p => `<div class="banner warn" style="margin-bottom:10px"><div class="grow">¿Es el <b>pedido #${p.num || ''}</b> de ${esc(DB.get('clientes', p.clienteId)?.nombre || 'cliente')}? Cóbralo desde el pedido para que no quede pendiente.</div><button class="btn sm primary" data-act="cobrarParecido" data-id="${p.id}">Es ese</button></div>`).join('')}
     <div class="card" style="padding:10px 12px">${state.cart.map((l, i) => `<div class="cobrolinea"><button class="grow nm" data-act="editarLinea" data-i="${i}"><b>${esc(M.nombreProducto(l))}</b>${l.kind === 'madera' ? ` · ${l.largo} m` : ''}<small>${M.fmt$(l.precio)} c/u · toca para cambiar</small></button><button class="q" data-act="lineaMas" data-i="${i}" data-d="-1">−</button><b class="c">${M.fmtN(l.cantidad)}</b><button class="q" data-act="lineaMas" data-i="${i}" data-d="1">+</button><b class="t">${M.fmt$(l.total)}</b></div>`).join('')}
     ${iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>+${M.fmt$(iva)}</b></div>` : ''}
@@ -728,11 +727,13 @@ function cobrar() {
       <button class="btn sm ${state.conIva ? 'primary' : ''}" data-act="toggleIva" style="flex:1">${state.conIva ? '✔ Con IVA · quitar' : '＋ Agregar IVA (19%)'}</button>
       <button class="btn sm ${desc ? 'primary' : ''}" data-act="descuento" style="flex:1">${desc ? '✔ Descuento ' + M.fmt$(desc) : '💲 Hacer descuento'}</button>
     </div>
+    ${!pe && state.cartCliente && DB.get('clientes', state.cartCliente) ? `<div class="row" style="justify-content:flex-end;gap:8px;margin:8px 2px -6px"><span>👤 A nombre de <b>${esc(DB.get('clientes', state.cartCliente).nombre)}</b></span></div>` : ''}
     <div class="total-line"><span>${sena ? 'Falta pagar' : 'Total a pagar'}</span><b>${M.fmt$(resto)}</b></div>
     ${pe && !resto ? '<button class="btn ok block" data-act="pagar" data-m="efectivo" style="min-height:80px;font-size:1.3rem">✅ Ya está pagado · Entregar</button>'
     : `<div class="paygrid">${Object.entries(M.PAGOS).map(([k, x]) => `<button class="paybtn" style="background:${x.color}" data-act="pagar" data-m="${k}"><span class="e">${x.icon}</span>${x.nombre}</button>`).join('')}</div>
 `}
     ${pe ? '' : '<button class="btn block mt" data-act="enEspera">⏸ Dejar en espera</button>'}
+    ${pe ? '' : (() => { const c = state.cartCliente ? DB.get('clientes', state.cartCliente) : null; return c ? `<div class="btns mt" style="margin-bottom:0"><button class="btn" data-act="clienteCarro" style="flex:1">👤 Cliente: ${esc(c.nombre)} · cambiar</button><button class="btn" data-act="quitarClienteCarro" aria-label="Quitar cliente" style="flex:none">✕</button></div>` : '<button class="btn block mt" data-act="clienteCarro">👤 Agregar cliente</button>'; })()}
     ${pe ? '' : '<button class="btn block mt" data-act="comoPedido" style="min-height:60px">📋 Es un pedido (se entrega otro día)</button>'}`);
 }
 ACT.comoPedido = () => pedidoDesdeCarro();
