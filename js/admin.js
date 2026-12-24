@@ -332,7 +332,9 @@ SCREENS.config = () => {
       <h2>☁️ Nube (varios celulares)</h2>
       ${nube ? `<p style="margin-top:0">${s.error ? `<span class="bad">⚠️ No se pudo conectar: ${esc(s.error)}</span>` : '<span class="ok">✔ Conectado. Todo se comparte entre los celulares.</span>'}</p>
         <button class="btn ok block" data-act="enviarEnlace">📲 Mandar enlace para conectar otro celular</button>
-        <div class="btns mt"><button class="btn sm" data-act="copiarEnlace">Copiar enlace</button><button class="btn sm" data-act="syncNow">Sincronizar ahora</button><button class="btn sm danger" data-act="desconectarNube">Desconectar</button></div>`
+        <div class="btns mt"><button class="btn sm" data-act="copiarEnlace">Copiar enlace</button><button class="btn sm" data-act="syncNow">Sincronizar ahora</button><button class="btn sm danger" data-act="desconectarNube">Desconectar</button></div>
+        <button class="btn block mt" data-act="resyncTodo">🔄 Volver a bajar y subir todo</button>
+        <p class="small muted" style="margin:8px 0 0">Para comparar con otro celular (deben salir iguales):<br>${DB.resumenNube()}</p>`
       : `<p style="margin-top:0" class="muted">Ahora los datos están solo en este aparato. Para que todos los celulares vean lo mismo al instante, conecta una nube gratis (Supabase). Toma unos 5 minutos y se hace una sola vez.</p>
         <button class="btn primary block" data-act="nubeAyuda">Conectar la nube paso a paso</button>`}
     </div>
@@ -383,6 +385,7 @@ ACT.guardarConfig = () => {
 };
 ACT.pedirNotif = async () => { try { await Notification.requestPermission(); } catch {} render(); };
 ACT.respaldo = () => download(`respaldo-aserradero-${M.hoy()}.json`, JSON.stringify(DB.exportAll()));
+ACT.resyncTodo = async () => { toast('Bajando y subiendo todo…'); await DB.resyncTodo(); render(); toast(DB.syncState.error ? 'No se pudo: ' + DB.syncState.error : `✔ Listo. ${DB.pendingCount() ? DB.pendingCount() + ' cambios todavía por subir' : 'Todo al día'}`); };
 ACT.syncNow = async () => { await DB.syncNow(); render(); toast(DB.syncState.error ? 'No se pudo: ' + DB.syncState.error : 'Al día ✔'); };
 ACT.desconectarNube = () => confirmSheet('¿Desconectar la nube en este celular?', 'Los datos quedan guardados en la nube y en este celular, pero dejarán de compartirse.', 'Desconectar', () => { DB.setCloudConfig(null); render(); }, true);
 

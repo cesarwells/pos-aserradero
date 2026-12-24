@@ -23,12 +23,30 @@ function cfgDesdeTexto(txt) {
   if (!m) return null;
   try { const cfg = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1]))))); return cfg.url && cfg.key ? cfg : null; } catch { return null; }
 }
-(function readLink() {
+// Al abrir el enlace (también si la app ya estaba abierta en esa pestaña) se conecta y dice
+// claro si funcionó o qué falló. No borra nada de lo anotado en este equipo.
+async function readLink() {
   if (!/[#&]c=/.test(location.hash)) return;
-  const cfg = cfgDesdeTexto(location.hash);
-  if (cfg) { DB.setCloudConfig(cfg); setTimeout(() => toast('✔ Celular conectado a la nube'), 400); }
+  const txt = location.hash;
   history.replaceState(null, '', location.pathname + location.search);
-})();
+  const cfg = cfgDesdeTexto(txt);
+  if (!cfg) return resultadoConexion('⚠️ El enlace llegó cortado o no es el de la app. Copia el enlace completo de nuevo (Más → Configuración → Nube → Copiar enlace).');
+  try { await DB.testCloud(cfg); } catch (e) { return resultadoConexion(`⚠️ No se pudo conectar a la nube. ${navigator.onLine ? 'Detalle: ' + esc(String(e.message || e).slice(0, 120)) : 'Este equipo no tiene internet.'}`); }
+  DB.setCloudConfig(cfg);
+  DB.resyncTodo(); // siempre baja todo de nuevo al abrir el enlace (sin borrar lo de este equipo)
+  resultadoConexion('✔ Conectado a la nube. Bajando los datos de los otros celulares…', true);
+  const t0 = Date.now();
+  const esperar = setInterval(() => {
+    if (DB.syncState.lastOk) { clearInterval(esperar); render(); resultadoConexion(`✔ Listo, este equipo está conectado y al día. Hay ${DB.all('ventas').length} ventas, ${DB.all('clientes').length} clientes y ${DB.all('trabajadores').length} trabajadores.`); }
+    else if (Date.now() - t0 > 30000) { clearInterval(esperar); resultadoConexion(`⚠️ Se conectó, pero no se pudieron bajar los datos.${DB.syncState.error ? ' Detalle: ' + esc(String(DB.syncState.error).slice(0, 120)) : ''} Revisa el internet y toca Reintentar.`); }
+  }, 1000);
+}
+function resultadoConexion(msg, espera = false) {
+  const show = () => openSheet('Conectar a la nube', `<p style="font-size:1.15rem;margin-top:0">${msg}</p>${espera ? '' : '<button class="btn primary block mt" data-act="closeSheet" style="min-height:58px">Entendido</button>'}${msg.startsWith('⚠️ Se conectó') ? '<button class="btn block mt" data-act="syncNow">Reintentar</button>' : ''}`);
+  setTimeout(show, 300);
+}
+readLink();
+window.addEventListener('hashchange', readLink);
 // En iPhone, la app de la pantalla de inicio no ve lo que se abrió en Safari:
 // por eso se puede conectar pegando el enlace dentro de la app.
 function avisoConectar() {
@@ -38,8 +56,9 @@ function avisoConectar() {
 // Aviso bien visible en todas las pantallas si este equipo no está conectado o la nube falla
 const T0 = Date.now();
 function avisoNube() {
-  if (state.screen === 'vender') return ''; // ahí ya sale la tarjeta "Conectar este celular"
   const s = DB.syncState;
+  if (s.faltan && DB.cloudConfig()) return `<div class="banner warn mb"><span style="font-size:1.5rem">⚠️</span><div class="grow"><b>A este equipo le faltan datos de la nube.</b><div class="small">${s.faltan.map(f => `${f.col}: aquí ${f.local}, en la nube ${f.nube}`).join(' · ')}</div></div><button class="btn sm primary" data-act="resyncTodo">Bajar todo</button></div>`;
+  if (state.screen === 'vender') return ''; // ahí ya sale la tarjeta "Conectar este celular"
   if (!DB.cloudConfig()) return `<div class="banner warn mb"><span style="font-size:1.5rem">⚠️</span><div class="grow"><b>Este equipo no está conectado a la nube.</b><div class="small">Lo que ves aquí no incluye lo de los otros celulares.</div></div><button class="btn sm primary" data-act="conectarPegar">Conectar</button></div>`;
   const sinBajar = !s.lastOk && Date.now() - T0 > 20000;
   if ((s.error && navigator.onLine) || sinBajar) return `<div class="banner warn mb"><span style="font-size:1.5rem">⚠️</span><div class="grow"><b>No se pudo bajar lo último de la nube.</b><div class="small">Puede que falten cosas de los otros celulares. Revisa el internet.</div></div><button class="btn sm" data-act="syncNow">Reintentar</button></div>`;

@@ -95,6 +95,7 @@ export function cloudConfig() {
   try { return JSON.parse(localStorage.getItem(LS_CLOUD) || 'null'); } catch { return null; }
 }
 export function setCloudConfig(cfg) {
+  syncState.lastOk = null; syncState.error = null; pulledOnce = false;
   if (cfg) localStorage.setItem(LS_CLOUD, JSON.stringify(cfg));
   else localStorage.removeItem(LS_CLOUD);
   startSync();
@@ -222,6 +223,7 @@ async function pull() {
     persist();
     if (changed) emit({ remote: true });
     else emit({ sync: true });
+    setTimeout(() => revisarCompleto(), 2000);
     return true;
   } catch (e) {
     syncState.error = String(e.message || e);
@@ -260,6 +262,49 @@ export function startSync() {
 }
 
 export async function syncNow() { await tick(); }
+// Vuelve a bajar todo de la nube y a subir todo lo de este equipo, sin borrar nada.
+// Si un registro está en los dos lados, queda el más reciente.
+export async function resyncTodo() {
+  const cfg = cloudConfig(); if (!cfg) return;
+  for (const c of COLS) for (const r of db[c].values()) if (!r._seed && !outbox[c + '|' + r.id]) outbox[c + '|' + r.id] = { col: c, id: r.id, data: r, inicial: true };
+  cursor = '1970-01-01T00:00:00Z';
+  pulledOnce = false; syncState.lastOk = null;
+  persist();
+  await tick();
+}
+export function resumenNube() {
+  const n = c => all(c).length;
+  const pend = pendingCount();
+  return `Código de la nube <b>${codigoNube()}</b> · ${n('ventas')} ventas · ${n('clientes')} clientes · ${n('trabajadores')} trabajadores · ${n('salidas')} salidas · ${n('pedidos')} pedidos${pend ? ` · <b>${pend} cambios por subir</b>` : ''}`;
+}
+// Revisa sola si este equipo tiene todo lo que hay en la nube (cuenta registros por tipo).
+// Si faltan, vuelve a bajar todo una vez; si siguen faltando, queda syncState.faltan para avisar.
+let ultimaRevision = 0, yaReintento = false;
+export async function revisarCompleto(forzar = false) {
+  const cfg = cloudConfig();
+  if (!cfg || !pulledOnce || (!forzar && Date.now() - ultimaRevision < 5 * 60000)) return;
+  ultimaRevision = Date.now();
+  const faltan = [];
+  try {
+    for (const c of COLS) {
+      const res = await fetch(cfg.url.replace(/\/$/, '') + '/rest/v1/registros?select=id&col=eq.' + c, { method: 'HEAD', headers: headers(cfg, { Prefer: 'count=exact' }) });
+      if (!res.ok) return;
+      const nube = Number((res.headers.get('content-range') || '').split('/')[1]);
+      const local = [...db[c].values()].filter(r => !r._seed).length;
+      if (nube > local) faltan.push({ col: c, nube, local });
+    }
+  } catch { return; }
+  if (faltan.length && !yaReintento) { yaReintento = true; await resyncTodo(); ultimaRevision = 0; return revisarCompleto(true); }
+  syncState.faltan = faltan.length ? faltan : null;
+  if (!faltan.length) yaReintento = false;
+  emit({ sync: true });
+}
+// Código corto para comparar si dos equipos están en la misma nube (no muestra la clave)
+export function codigoNube() {
+  const cfg = cloudConfig(); if (!cfg) return '';
+  let h = 0; for (const ch of cfg.url + '|' + (cfg.clave || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h.toString(36).toUpperCase().slice(-4).padStart(4, '0');
+}
 
 export async function testCloud(cfg) {
   const res = await fetch(cfg.url.replace(/\/$/, '') + '/rest/v1/registros?select=id&limit=1', { headers: headers(cfg) });
