@@ -570,11 +570,22 @@ ACT.verVenta = d => {
     </div>
     <div class="btns mt">
       <button class="btn" data-act="ventaDescuento" data-id="${v.id}">💲 ${v.descuento ? 'Cambiar descuento' : 'Descuento'}</button>
+      <button class="btn" data-act="ventaIva" data-id="${v.id}">${v.iva ? '🧾 Quitar IVA' : '🧾 Agregar IVA'}</button>
       ${hayDevolver ? `<button class="btn" data-act="ventaDevolver" data-id="${v.id}">↩️ Devolución</button>` : ''}
     </div>` : ''}
     ${ed ? `<button class="btn danger block mt" data-act="anularVenta" data-id="${v.id}">Borrar ${dev ? 'esta devolución' : 'esta venta'}</button>` : ''}`);
 };
 
+// Poner o quitar el IVA en una venta ya hecha: al quitarlo vuelve al precio exacto sin IVA
+ACT.ventaIva = d => {
+  const v = DB.get('ventas', d.id);
+  const on = !v.iva;
+  const r = recalcular({ ...v, iva: on ? 1 : 0 }, v.items);
+  confirmSheet(on ? '¿Agregar IVA a esta venta?' : '¿Quitar el IVA de esta venta?', `El total queda en ${M.fmt$(r.total)} (antes ${M.fmt$(v.total)}).`, on ? 'Sí, agregar IVA' : 'Sí, quitar IVA', () => {
+    const nv = registrarCambio(v, on ? `Agregó IVA (${M.fmt$(v.total)} → ${M.fmt$(r.total)})` : `Quitó el IVA (${M.fmt$(v.total)} → ${M.fmt$(r.total)})`, r);
+    closeSheet(); render(); ACT.verVenta({ id: nv.id }); toast(on ? 'IVA agregado' : 'IVA quitado');
+  });
+};
 ACT.anularVenta = d => {
   const v = DB.get('ventas', d.id);
   const dev = M.esDev(v);

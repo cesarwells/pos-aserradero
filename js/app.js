@@ -186,7 +186,8 @@ function renderApp() {
 // El carro actual también se guarda en el celular, por si la app se recarga
 const LS_CARRO = 'pos_aserradero_carro_v1';
 try { const c = JSON.parse(localStorage.getItem(LS_CARRO) || 'null'); if (c && c.cart && c.cart.length) { state.cart = c.cart; state.conIva = !!c.conIva; state.descuento = c.descuento || 0; state.cartNombre = c.nombre || ''; state.cartFecha = c.fecha || null; state.cartFechaCaja = !!c.fechaCaja; } } catch {}
-const guardarCarro = () => { if (!state.cart.length) { state.cartNombre = ''; state.cartFecha = null; state.cartFechaCaja = false; } try { localStorage.setItem(LS_CARRO, JSON.stringify({ cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0, nombre: state.cartNombre || '', fecha: state.cartFecha || null, fechaCaja: !!state.cartFechaCaja })); } catch {} };
+const guardarCarro = () => { if (!state.cart.length && !sheetOpen()) state.conIva = false;
+  if (!state.cart.length) { state.cartNombre = ''; state.cartFecha = null; state.cartFechaCaja = false; } try { localStorage.setItem(LS_CARRO, JSON.stringify({ cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0, nombre: state.cartNombre || '', fecha: state.cartFecha || null, fechaCaja: !!state.cartFechaCaja })); } catch {} };
 window.addEventListener('pagehide', guardarCarro);
 setRender(() => { guardarCarro(); renderApp(); });
 
@@ -465,7 +466,9 @@ ACT.pick = d => {
     ${can('productos') && (p.precio || p.unidad === 'pulgada') ? `<button class="btn ghost sm" data-act="qPrecioFijo" style="margin-top:-4px">💾 Dejar este precio para siempre</button>` : ''}
     ${(p.precios || []).length ? `<div class="quick">${p.precios.map(v => `<button data-act="qPrecioSet" data-v="${v}">${M.fmt$(v)}</button>`).join('')}</div>` : ''}
     ${p.despacho ? `<label class="row" style="font-weight:600"><input type="checkbox" id="qDesp" style="width:28px;height:28px"> Con despacho</label><div id="qDespBox" class="hidden">${moneyInput('qDespMonto', p.costoDespacho || '', 'Costo del despacho')}</div>` : ''}
-    <div class="total-line"><span>Total</span><b id="qTotal">${M.fmt$(p.precio || 0)}</b></div>
+    <button class="btn sm block mt ${state.conIva ? 'primary' : ''}" id="qIva">${state.conIva ? '✔ Con IVA (19%) · quitar' : '＋ Agregar IVA (19%)'}</button>
+    <div class="row small hidden" id="qIvaRow" style="justify-content:flex-end;gap:6px;margin:6px 2px 0"></div>
+    <div class="total-line"><span id="qTotLbl">Total</span><b id="qTotal">${M.fmt$(p.precio || 0)}</b></div>
     ${state.cart.length ? `<div class="row" style="justify-content:flex-end;gap:6px;margin:-4px 2px 10px;font-size:1.05rem"><span class="muted">Total de la venta (${state.cart.length + 1} productos):</span><b id="qTotalVenta">${M.fmt$(state.cart.reduce((a, l) => a + (l.total || 0), 0) + (p.precio || 0))}</b></div>` : ''}
     <div class="btns">
       <button class="btn" data-act="qAdd" style="flex:1">＋ Agregar otra cosa</button>
@@ -480,10 +483,22 @@ ACT.pick = d => {
         cant = num('qCant'); if (isNaN(cant)) cant = 0;
         const pr = num('qPrecio') || 0;
         const desp = el.querySelector('#qDesp')?.checked ? (num('qDespMonto') || 0) : 0;
-        el.querySelector('#qTotal').textContent = M.fmt$(cant * pr + desp);
+        // El IVA es de toda la venta (el mismo botón que en el cobro): nunca se suma dos veces
+        const linea = cant * pr + desp;
+        const conIva = x => state.conIva ? x + Math.round(x * 0.19) : x;
+        el.querySelector('#qTotal').textContent = M.fmt$(conIva(linea));
+        el.querySelector('#qTotLbl').textContent = state.conIva ? 'Total con IVA' : 'Total';
+        const ir = el.querySelector('#qIvaRow');
+        ir.classList.toggle('hidden', !state.conIva);
+        ir.innerHTML = `<span class="muted">Sin IVA ${M.fmt$(linea)} · IVA 19%</span><b>+${M.fmt$(Math.round(linea * 0.19))}</b>`;
+        const b = el.querySelector('#qIva');
+        b.classList.toggle('primary', !!state.conIva);
+        b.textContent = state.conIva ? '✔ Con IVA (19%) · quitar' : '＋ Agregar IVA (19%)';
         const tv = el.querySelector('#qTotalVenta');
-        if (tv) tv.textContent = M.fmt$(state.cart.reduce((a, l) => a + (l.total || 0), 0) + cant * pr + desp);
+        if (tv) tv.textContent = M.fmt$(conIva(state.cart.reduce((a, l) => a + (l.total || 0), 0) + linea));
       };
+      el.querySelector('#qIva').addEventListener('click', () => { state.conIva = !state.conIva; upd(); });
+      upd();
       el.addEventListener('input', upd);
       el.addEventListener('change', e => {
         if (e.target.id === 'qDesp') { el.querySelector('#qDespBox').classList.toggle('hidden', !e.target.checked); upd(); }
