@@ -169,3 +169,27 @@ export async function copy(text) {
     t.remove();
   }
 }
+
+// Campos de números (cantidad, precio, montos): al tocarlos quedan vacíos para escribir
+// directo. Si se sale sin escribir nada, vuelve el número que había (nunca queda en 0 por error).
+const esNumero = el => el && el.tagName === 'INPUT' && /^(numeric|decimal)$/.test(el.getAttribute('inputmode') || '') && !el.readOnly && !el.disabled;
+function devolver(el) {
+  if (!el || el.dataset.antes === undefined) return;
+  if (el.value === '' && el.dataset.antes !== '') { el.value = el.dataset.antes; el.dispatchEvent(new Event('input', { bubbles: true })); }
+  delete el.dataset.antes;
+}
+let tocado = null; // solo se vacía si la persona tocó el campo (no cuando la app pone el foco sola)
+document.addEventListener('focusin', ev => {
+  const el = ev.target;
+  if (!esNumero(el) || el.value === '' || tocado !== el) return;
+  tocado = null;
+  el.dataset.antes = el.value;
+  el.value = '';
+});
+document.addEventListener('focusout', ev => { if (esNumero(ev.target)) devolver(ev.target); });
+// En iPhone tocar un botón no siempre saca el foco del campo: se devuelve antes de que el botón actúe
+document.addEventListener('pointerdown', ev => {
+  tocado = esNumero(ev.target) ? ev.target : null;
+  const a = document.activeElement;
+  if (esNumero(a) && ev.target !== a && !a.contains(ev.target)) devolver(a);
+}, true);
