@@ -35,10 +35,20 @@ function avisoConectar() {
   if (DB.cloudConfig()) return '';
   return `<div class="card conectar"><b>Este celular todavía no está conectado</b><p class="small" style="margin:4px 0 10px">Para ver los productos y las ventas, conéctalo con el enlace que te mandaron por WhatsApp.</p><button class="btn primary block" data-act="conectarPegar">Conectar este celular</button></div>`;
 }
+// Aviso bien visible en todas las pantallas si este equipo no está conectado o la nube falla
+const T0 = Date.now();
+function avisoNube() {
+  if (state.screen === 'vender') return ''; // ahí ya sale la tarjeta "Conectar este celular"
+  const s = DB.syncState;
+  if (!DB.cloudConfig()) return `<div class="banner warn mb"><span style="font-size:1.5rem">⚠️</span><div class="grow"><b>Este equipo no está conectado a la nube.</b><div class="small">Lo que ves aquí no incluye lo de los otros celulares.</div></div><button class="btn sm primary" data-act="conectarPegar">Conectar</button></div>`;
+  const sinBajar = !s.lastOk && Date.now() - T0 > 20000;
+  if ((s.error && navigator.onLine) || sinBajar) return `<div class="banner warn mb"><span style="font-size:1.5rem">⚠️</span><div class="grow"><b>No se pudo bajar lo último de la nube.</b><div class="small">Puede que falten cosas de los otros celulares. Revisa el internet.</div></div><button class="btn sm" data-act="syncNow">Reintentar</button></div>`;
+  return '';
+}
 ACT.conectarPegar = () => {
   openSheet('Conectar este celular', `
     <ol style="padding-left:20px;line-height:1.5;margin-top:0">
-      <li>Abre WhatsApp y <b>mantén apretado</b> el enlace que te mandaron → <b>Copiar</b>.</li>
+      <li>Abre WhatsApp y <b>mantén apretado</b> el enlace que te mandaron → <b>Copiar</b>. En el computador: clic derecho sobre el enlace → <b>Copiar</b>.</li>
       <li>Vuelve aquí y toca <b>Pegar enlace</b>.</li>
     </ol>
     <button class="btn primary block" data-act="conectarClip" style="min-height:60px">📋 Pegar enlace</button>
@@ -168,7 +178,7 @@ function renderApp() {
       ${cajaChip()}
       <button class="who" data-act="go" data-to="mas">${avatar(u)}<span>${esc(u.nombre.split(' ')[0])}</span></button>
     </header>
-    <main class="main">${out.html || ''}</main>
+    <main class="main">${avisoNube()}${out.html || ''}</main>
     ${out.after || ''}
     ${tabs()}`);
   if (out.mount) out.mount(app);

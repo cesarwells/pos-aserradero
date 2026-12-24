@@ -188,6 +188,13 @@ async function pull() {
         if (row.updated_at > maxSeen) maxSeen = row.updated_at;
         if (!db[row.col]) continue;
         const ob = outbox[row.col + '|' + row.id];
+        if (ob && ob.inicial) {
+          // Al conectar un equipo nuevo: si el registro ya está en la nube, gana el más reciente
+          // (así un equipo con datos viejos no pisa la configuración ni los usuarios de la nube).
+          if ((row.data._u || 0) >= (ob.data._u || 0)) { delete outbox[row.col + '|' + row.id]; db[row.col].set(row.id, row.data); changed = true; }
+          else outbox[row.col + '|' + row.id] = { col: row.col, id: row.id, data: ob.data, base: row.data };
+          continue;
+        }
         if (ob) {
           // Otro celular cambió el registro después de que este lo leyó: se juntan los cambios
           // (lo que cambió aquí se pone encima de lo que está en la nube; lo demás queda como en la nube)
@@ -240,7 +247,7 @@ export function startSync() {
   if (syncState.enabled) {
     // Todo lo local que nunca se subió va a la cola
     if (!localStorage.getItem(LS_CURSOR + '_inicial_' + cfg.url)) {
-      for (const c of COLS) for (const r of db[c].values()) if (!r._seed) outbox[c + '|' + r.id] = { col: c, id: r.id, data: r };
+      for (const c of COLS) for (const r of db[c].values()) if (!r._seed) outbox[c + '|' + r.id] = { col: c, id: r.id, data: r, inicial: true };
       localStorage.setItem(LS_CURSOR + '_inicial_' + cfg.url, '1');
       cursor = '1970-01-01T00:00:00Z';
       persist();

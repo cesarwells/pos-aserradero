@@ -697,7 +697,7 @@ SCREENS.mas = () => {
     <div class="card row">${avatar(u, true)}<div class="grow"><h2 style="margin:0">${esc(u.nombre)}</h2>${u.rol !== 'vendedor' ? `<div class="muted">${M.ROLES[u.rol]}</div>` : ''}</div><button class="btn danger" data-act="logout">Salir</button></div>
     <div class="menu">${items.map(([k, ic, n, s]) => `<button data-act="go" data-to="${k}"><span class="ic">${ic}</span>${n}<small>${s}</small></button>`).join('')}</div>
     ${acabando.length ? `<div class="card mt"><h2>⚠️ Se está acabando</h2><ul class="list">${acabando.map(p => `<li><div class="grow"><b>${esc(M.nombreProducto(p, true))}</b><div class="small muted">avisó ${esc(usuarioNombre(p.acabandoPor))} · ${p.acabandoTs ? new Date(p.acabandoTs).toLocaleDateString('es-CL') : ''}</div></div>${can('reportes') ? `<button class="btn sm" data-act="toggleAcabando2" data-id="${p.id}">Ya hay</button>` : ''}</li>`).join('')}</ul></div>` : ''}
-    <p class="center small muted mt">Aserradero · Versión ${M.VERSION}</p>`;
+    <p class="center small muted mt">Aserradero · Versión ${M.VERSION}<br>${!DB.cloudConfig() ? '⚠️ Este equipo no está conectado a la nube' : DB.syncState.lastOk ? `☁️ Conectado a la nube · al día ${M.hora(DB.syncState.lastOk)}` : '☁️ Conectando a la nube…'}</p>`;
   return { title: 'Más opciones', html };
 };
 ACT.toggleAcabando2 = d => { const p = DB.get('productos', d.id); DB.put('productos', { ...p, acabando: false }); render(); };
