@@ -479,7 +479,7 @@ ACT.pick = d => {
     <div class="center muted" style="margin-top:-6px">${p.kind === 'madera' ? `Largo <b>${p.largo} m</b> · ${M.fmtPulg(M.pulgadasPieza(p))} ${M.pulgadasPieza(p) === 1 ? 'pulgada' : 'pulgadas'} c/u` : ''}</div>
     <label class="center" style="font-size:1.1rem">¿${p.unidad === 'paquete' || p.unidad === 'saco' || p.unidad === 'lote' ? 'Cuántos' : 'Cuántas'} ${unidad}?</label>
     <div class="qty"><button data-act="qMinus">−</button><input id="qCant" type="text" inputmode="decimal" value="1" data-nuevo="1"><button data-act="qPlus">+</button></div>
-    <div class="quick">${(p.unidad === 'paquete' ? [1, 2, 3, 4, 5] : [5, 10, 20, 50, 100]).map(n => `<button data-act="qSet" data-n="${n}">${n}</button>`).join('')}<button data-act="qCero" aria-label="Volver a empezar" style="color:var(--bad, #b3261e)">↺</button></div>
+    <div class="quick">${(p.unidad === 'paquete' ? [1, 2, 3, 4, 5] : p.unidad === 'pulgada' ? [5, 10, 50, 100, 1000] : [5, 10, 20, 50, 100]).map(n => `<button data-act="qSet" data-n="${n}">${n}</button>`).join('')}<button data-act="qCero" aria-label="Volver a empezar" style="color:var(--bad, #b3261e)">↺</button></div>
     <p class="center small muted" style="margin:-4px 0 6px">Cada toque suma: 10 y 10 = 20. ↺ vuelve a empezar.</p>
     <label>${p.unidad === 'pulgada' ? `Precio por pulgada <small>(${libre ? 'escribe a cuánto se vende' : 'cámbialo si se lo dejaste a otro valor'})</small>` : p.unidad === 'paquete' ? 'Precio de cada paquete <small>(cámbialo si se lo dejaste a otro valor)</small>' : libre ? 'Precio <small>(escribe a cuánto se vende)</small>' : 'Precio de cada una <small>(cámbialo si se lo dejaste a otro valor)</small>'}</label>
     ${moneyInput('qPrecio', p.precio || '')}
