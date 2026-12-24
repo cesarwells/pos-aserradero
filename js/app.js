@@ -206,7 +206,7 @@ function renderApp() {
 const LS_CARRO = 'pos_aserradero_carro_v1';
 try { const c = JSON.parse(localStorage.getItem(LS_CARRO) || 'null'); if (c && c.cart && c.cart.length) { state.cart = c.cart; state.conIva = !!c.conIva; state.descuento = c.descuento || 0; state.cartNombre = c.nombre || ''; state.cartFecha = c.fecha || null; state.cartFechaCaja = !!c.fechaCaja; state.cartCliente = c.cliente || null; } } catch {}
 const guardarCarro = () => { if (!state.cart.length && !sheetOpen()) state.conIva = false;
-  if (!state.cart.length) { state.cartNombre = ''; state.cartFecha = null; state.cartFechaCaja = false; state.cartCliente = null; } try { localStorage.setItem(LS_CARRO, JSON.stringify({ cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0, nombre: state.cartNombre || '', fecha: state.cartFecha || null, fechaCaja: !!state.cartFechaCaja, cliente: state.cartCliente || null })); } catch {} };
+  if (!state.cart.length && !sheetOpen()) { state.cartNombre = ''; state.cartFecha = null; state.cartFechaCaja = false; state.cartCliente = null; } try { localStorage.setItem(LS_CARRO, JSON.stringify({ cart: state.cart, conIva: !!state.conIva, descuento: state.descuento || 0, nombre: state.cartNombre || '', fecha: state.cartFecha || null, fechaCaja: !!state.cartFechaCaja, cliente: state.cartCliente || null })); } catch {} };
 window.addEventListener('pagehide', guardarCarro);
 setRender(() => { guardarCarro(); renderApp(); });
 
@@ -494,6 +494,7 @@ ACT.pick = d => {
       <button class="btn" data-act="qAdd" style="flex:1">＋ Agregar otra cosa</button>
       <button class="btn ${state.armandoPedido ? 'primary' : 'ok'}" data-act="qCobrar" style="flex:1.3">${state.armandoPedido ? '📋 Guardar pedido' : 'Cobrar ›'}</button>
     </div>
+    ${state.armandoPedido || state.pedidoEntrega ? '' : (() => { const c = state.cartCliente ? DB.get('clientes', state.cartCliente) : null; return c ? `<div class="btns mt" style="margin-bottom:0"><button class="btn" data-act="clientePick" style="flex:1">👤 Cliente: ${esc(c.nombre)} · cambiar</button><button class="btn" data-act="quitarClientePick" aria-label="Quitar cliente" style="flex:none">✕</button></div>` : '<button class="btn block mt" data-act="clientePick">👤 Agregar cliente</button>'; })()}
     <button class="btn ghost block sm mt" data-act="toggleAcabando" data-id="${p.id}">${p.acabando ? '✔ Marcado como "se está acabando" · quitar' : '⚠️ Avisar que se está acabando'}</button>`;
   openSheet(esc(M.nombreProducto(p)), body, {
     icon: productSVG(p, 64),
@@ -623,6 +624,25 @@ ACT.clienteCarro = () => {
   state._eligiendoCliente = true;
   elegirCliente(id => { state._eligiendoCliente = false; state.cartCliente = id; const c = DB.get('clientes', id); if (c && !state.cartNombre) state.cartNombre = c.nombre; render(); volver(); }, '¿A nombre de quién es la venta?', false);
 };
+// Desde la hoja del producto: se guarda lo escrito y al volver queda igual
+function borradorPick() {
+  return { id: state._pick, cant: val('qCant'), nuevo: document.getElementById('qCant')?.dataset.nuevo, precio: val('qPrecio'), desp: !!document.getElementById('qDesp')?.checked, despMonto: document.getElementById('qDespMonto') ? val('qDespMonto') : '' };
+}
+function volverPick(b) {
+  ACT.pick({ id: b.id });
+  const el = document.querySelector('.sheet'); if (!el) return;
+  const set = (id, v) => { const i = el.querySelector('#' + id); if (i && v != null) i.value = v; };
+  set('qCant', b.cant); set('qPrecio', b.precio); set('qDespMonto', b.despMonto);
+  const q = el.querySelector('#qCant'); if (q && b.nuevo != null) q.dataset.nuevo = b.nuevo;
+  const d = el.querySelector('#qDesp'); if (d && b.desp) { d.checked = true; d.dispatchEvent(new Event('change', { bubbles: true })); }
+  q?.dispatchEvent(new Event('input', { bubbles: true }));
+}
+ACT.clientePick = () => {
+  const b = borradorPick();
+  state._eligiendoCliente = true;
+  elegirCliente(id => { state._eligiendoCliente = false; state.cartCliente = id; const c = DB.get('clientes', id); if (c && !state.cartNombre) state.cartNombre = c.nombre; volverPick(b); }, '¿A nombre de quién es la venta?', false);
+};
+ACT.quitarClientePick = () => { const b = borradorPick(); state.cartCliente = null; volverPick(b); };
 ACT.quitarClienteCarro = () => { state.cartCliente = null; render(); volver(); };
 // Venta atrasada (solo admin): la venta queda en otro día. Por defecto no toca la caja de ese día.
 function fechaFila() {
