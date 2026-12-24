@@ -279,12 +279,13 @@ export function resumenNube() {
 }
 // Revisa sola si este equipo tiene todo lo que hay en la nube (cuenta registros por tipo).
 // Si faltan, vuelve a bajar todo una vez; si siguen faltando, queda syncState.faltan para avisar.
-let ultimaRevision = 0, yaReintento = false;
+let ultimaRevision = 0, yaReintento = false; // la primera revisión es apenas baja la nube
 export async function revisarCompleto(forzar = false) {
   const cfg = cloudConfig();
   if (!cfg || !pulledOnce || (!forzar && Date.now() - ultimaRevision < 5 * 60000)) return;
   ultimaRevision = Date.now();
   const faltan = [];
+  let subidos = 0;
   try {
     for (const c of COLS) {
       const res = await fetch(cfg.url.replace(/\/$/, '') + '/rest/v1/registros?select=id&col=eq.' + c, { method: 'HEAD', headers: headers(cfg, { Prefer: 'count=exact' }) });
@@ -292,8 +293,22 @@ export async function revisarCompleto(forzar = false) {
       const nube = Number((res.headers.get('content-range') || '').split('/')[1]);
       const local = [...db[c].values()].filter(r => !r._seed).length;
       if (nube > local) faltan.push({ col: c, nube, local });
+      // Hay cosas aquí que no están en la nube (ej: anotadas antes de conectar): se suben
+      if (local > nube || (nube !== local && yaReintento)) {
+        const ids = new Set();
+        for (let off = 0; ; off += 1000) {
+          const r = await fetch(cfg.url.replace(/\/$/, '') + '/rest/v1/registros?select=id&col=eq.' + c + '&order=id.asc&limit=1000&offset=' + off, { headers: headers(cfg) });
+          if (!r.ok) return;
+          const rows = await r.json(); rows.forEach(x => ids.add(x.id));
+          if (rows.length < 1000) break;
+        }
+        let n = 0;
+        for (const rec of db[c].values()) if (!rec._seed && !ids.has(rec.id) && !outbox[c + '|' + rec.id]) { outbox[c + '|' + rec.id] = { col: c, id: rec.id, data: rec }; n++; }
+        if (n) { subidos += n; persist(); }
+      }
     }
   } catch { return; }
+  if (subidos) schedulePush();
   if (faltan.length && !yaReintento) { yaReintento = true; await resyncTodo(); ultimaRevision = 0; return revisarCompleto(true); }
   syncState.faltan = faltan.length ? faltan : null;
   if (!faltan.length) yaReintento = false;
