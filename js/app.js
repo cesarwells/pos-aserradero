@@ -478,8 +478,9 @@ ACT.pick = d => {
   const body = `
     <div class="center muted" style="margin-top:-6px">${p.kind === 'madera' ? `Largo <b>${p.largo} m</b> · ${M.fmtPulg(M.pulgadasPieza(p))} ${M.pulgadasPieza(p) === 1 ? 'pulgada' : 'pulgadas'} c/u` : ''}</div>
     <label class="center" style="font-size:1.1rem">¿${p.unidad === 'paquete' || p.unidad === 'saco' || p.unidad === 'lote' ? 'Cuántos' : 'Cuántas'} ${unidad}?</label>
-    <div class="qty"><button data-act="qMinus">−</button><input id="qCant" type="text" inputmode="decimal" value="1"><button data-act="qPlus">+</button></div>
-    <div class="quick">${(p.unidad === 'paquete' ? [1, 2, 3, 4, 5] : [5, 10, 20, 50, 100]).map(n => `<button data-act="qSet" data-n="${n}">${n}</button>`).join('')}</div>
+    <div class="qty"><button data-act="qMinus">−</button><input id="qCant" type="text" inputmode="decimal" value="1" data-nuevo="1"><button data-act="qPlus">+</button></div>
+    <div class="quick">${(p.unidad === 'paquete' ? [1, 2, 3, 4, 5] : [5, 10, 20, 50, 100]).map(n => `<button data-act="qSet" data-n="${n}">${n}</button>`).join('')}<button data-act="qCero" aria-label="Volver a empezar" style="color:var(--bad, #b3261e)">↺</button></div>
+    <p class="center small muted" style="margin:-4px 0 6px">Cada toque suma: 10 y 10 = 20. ↺ vuelve a empezar.</p>
     <label>${p.unidad === 'pulgada' ? `Precio por pulgada <small>(${libre ? 'escribe a cuánto se vende' : 'cámbialo si se lo dejaste a otro valor'})</small>` : p.unidad === 'paquete' ? 'Precio de cada paquete <small>(cámbialo si se lo dejaste a otro valor)</small>' : libre ? 'Precio <small>(escribe a cuánto se vende)</small>' : 'Precio de cada una <small>(cámbialo si se lo dejaste a otro valor)</small>'}</label>
     ${moneyInput('qPrecio', p.precio || '')}
     ${can('productos') && (p.precio || p.unidad === 'pulgada') ? `<button class="btn ghost sm" data-act="qPrecioFijo" style="margin-top:-4px">💾 Dejar este precio para siempre</button>` : ''}
@@ -518,7 +519,7 @@ ACT.pick = d => {
       };
       el.querySelector('#qIva').addEventListener('click', () => { state.conIva = !state.conIva; upd(); });
       upd();
-      el.addEventListener('input', upd);
+      el.addEventListener('input', e => { if (e.isTrusted && e.target.id === 'qCant') e.target.dataset.nuevo = '0'; upd(); });
       el.addEventListener('change', e => {
         if (e.target.id === 'qDesp') { el.querySelector('#qDespBox').classList.toggle('hidden', !e.target.checked); upd(); }
       });
@@ -533,9 +534,13 @@ function setQty(fn) {
   i.value = String(v).replace('.', ',');
   i.dispatchEvent(new Event('input', { bubbles: true }));
 }
-ACT.qMinus = () => setQty(v => v - 1);
-ACT.qPlus = () => setQty(v => v + 1);
-ACT.qSet = d => setQty(() => Number(d.n));
+const yaNoNuevo = () => { const i = document.getElementById('qCant'); if (i) i.dataset.nuevo = '0'; };
+ACT.qMinus = () => { yaNoNuevo(); setQty(v => v - 1); };
+ACT.qPlus = () => { yaNoNuevo(); setQty(v => v + 1); };
+// Botones rápidos: el primer toque pone ese número; los siguientes suman (10 + 10 = 20).
+// Si ya se escribió o ajustó la cantidad, suman sobre ella.
+ACT.qSet = d => { const i = document.getElementById('qCant'); const nuevo = i.dataset.nuevo === '1'; i.dataset.nuevo = '0'; setQty(v => (nuevo ? 0 : v) + Number(d.n)); };
+ACT.qCero = () => { const i = document.getElementById('qCant'); setQty(() => 0); i.value = ''; i.dataset.nuevo = '1'; i.focus(); };
 ACT.qPrecioFijo = () => {
   const p = DB.get('productos', state._pick); const pr = num('qPrecio');
   if (!pr) return toast('Escribe el precio primero');
