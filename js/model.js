@@ -1,7 +1,7 @@
 // Reglas del negocio: nombres, pulgadas, deudas, caja e informe.
 import * as DB from './db.js';
 
-export const VERSION = '80';
+export const VERSION = '81';
 export const LARGOS = ['3,20', '4,10', '5,10'];
 export const TIPOS = { tabla: 'Tabla', tapa: 'Tapa', palo: 'Palo' };
 export const TIPOS_PL = { tabla: 'tablas', tapa: 'tapas', palo: 'palos' };
@@ -188,7 +188,7 @@ export function datosDia(dia) {
   const porPago = { efectivo: 0, transferencia: 0, tarjeta: 0, fiado: 0 };
   let total = 0;
   for (const v of ventas) { for (const x of partes(v)) porPago[x.medio] = (porPago[x.medio] || 0) + x.monto; total += v.total; }
-  const abonoEf = abonos.filter(a => a.medio === 'efectivo').reduce((s, a) => s + a.monto, 0);
+  const abonoEf = abonos.filter(a => a.medio === 'efectivo' && !a.fueraCaja).reduce((s, a) => s + a.monto, 0);
   const abonoOtros = abonos.filter(a => a.medio !== 'efectivo').reduce((s, a) => s + a.monto, 0);
   const totalSalidas = salidas.reduce((s, x) => s + x.monto, 0);
   // Devoluciones de préstamos de trabajadores en efectivo: entran a la caja
@@ -200,7 +200,7 @@ export function datosDia(dia) {
   // Señas de pedidos recibidas este día
   const senas = [];
   for (const p of DB.all('pedidos')) for (const s of p.senas || []) if (s.dia === dia) senas.push({ ...s, pedido: p });
-  const senaEf = senas.filter(s => s.medio === 'efectivo').reduce((t, s) => t + s.monto, 0);
+  const senaEf = senas.filter(s => s.medio === 'efectivo' && !s.fueraCaja).reduce((t, s) => t + s.monto, 0);
   const senaOtros = senas.filter(s => s.medio !== 'efectivo').reduce((t, s) => t + s.monto, 0);
   const sencillo = caja ? Number(caja.sencillo) || 0 : 0;
   // La caja se puede cerrar y volver a abrir varias veces al día (turnos). Lo que sobró o

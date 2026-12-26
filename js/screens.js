@@ -126,28 +126,41 @@ ACT.abono = d => {
     <button class="btn sm mt ${destinos[0].falta ? '' : 'hidden'}" id="abTodoBtn" data-act="abTodo" data-v="${destinos[0].falta}">Pagó todo (${M.fmt$(destinos[0].falta)})</button>
     <label>¿Cómo pagó?</label>
     <div class="chips" id="abMedio">${['efectivo', 'transferencia', 'tarjeta'].map((k, i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${k}" style="padding:12px 16px">${M.PAGOS[k].icon} ${M.PAGOS[k].nombre}</button>`).join('')}</div>
+    <label>¿Qué día pagó? <small>(cámbialo si pagó otro día)</small></label>
+    <input id="abFecha" type="date" value="${M.hoy()}" max="${M.hoy()}">
+    <div id="abCajaBox" class="hidden">
+      <label>¿La plata quedó en la caja de ese día?</label>
+      <div class="chips" id="abCaja"><button class="on" data-act="chip" data-v="si" style="padding:12px 14px">Sí, quedó en esa caja</button><button data-act="chip" data-v="no" style="padding:12px 14px">No pasó por la caja</button></div>
+      <p class="small muted" id="abCajaNota" style="margin:6px 0 0"></p>
+    </div>
     <label>Nota <small>(opcional)</small></label><input id="abNota">
     <button class="btn ok block mt" id="abOk">Guardar pago</button>`, {
     focus: 'abMonto',
-    mount: el => el.querySelector('#abOk').addEventListener('click', () => {
+    mount: el => { const fe = el.querySelector('#abFecha'); const updF = () => { const f = fe.value || M.hoy(); const ef = el.querySelector('#abMedio .on')?.dataset.v === 'efectivo'; el.querySelector('#abCajaBox').classList.toggle('hidden', f === M.hoy() || !ef); const cj = DB.get('cajas', f); el.querySelector('#abCajaNota').textContent = cj && cj.cerrada ? 'La caja de ese día ya está cerrada: si la plata estaba ahí cuando se contó, con esto ese cierre cuadra. La caja de hoy no cambia.' : 'La caja de hoy no cambia.'; }; fe.addEventListener('change', updF); el.querySelector('#abMedio').addEventListener('click', () => setTimeout(updF, 0)); updF(); el.querySelector('#abOk').addEventListener('click', () => {
       const monto = num('abMonto');
       if (!(monto > 0)) return toast('Escribe el monto');
       const medio = el.querySelector('#abMedio .on').dataset.v;
+      const dia = fe.value || M.hoy();
+      if (dia > M.hoy()) return toast('La fecha no puede ser después de hoy');
+      const otro = dia !== M.hoy();
+      const [yy, mm, dd] = dia.split('-').map(Number);
+      const ts = otro ? new Date(yy, mm - 1, dd, 12, 0).getTime() : Date.now();
+      const extra = otro ? { otraFecha: true, anotadaTs: Date.now(), ...(medio === 'efectivo' && el.querySelector('#abCaja .on')?.dataset.v === 'no' ? { fueraCaja: true } : {}) } : {};
       const dest = el.querySelector('#abDest .on')?.dataset.v || destinos[0].k;
       if (dest !== 'fiado') {
         const p = DB.get('pedidos', dest);
         const falta = destinos.find(x => x.k === dest).falta;
         if (monto > falta) return toast('Es más de lo que falta del pedido');
-        DB.put('pedidos', { ...p, senas: [...(p.senas || []), { ts: Date.now(), dia: M.hoy(), monto, medio, userId: state.user, nota: val('abNota') }] });
+        DB.put('pedidos', { ...p, senas: [...(p.senas || []), { ts, dia, monto, medio, userId: state.user, nota: val('abNota'), ...extra }] });
         AVISOS.sena(p, monto, medio);
         closeSheet(); render();
         return done('Abono al pedido guardado', `${c.nombre} · ${M.fmt$(monto)}`);
       }
-      const ab = DB.put('abonos', { ts: Date.now(), dia: M.hoy(), clienteId: c.id, monto, medio, nota: val('abNota'), userId: state.user, estado: admin ? 'confirmado' : 'pendiente', ...(admin ? { confirmadoPor: state.user, confirmadoTs: Date.now() } : {}) });
+      const ab = DB.put('abonos', { ts, dia, ...extra, clienteId: c.id, monto, medio, nota: val('abNota'), userId: state.user, estado: admin ? 'confirmado' : 'pendiente', ...(admin ? { confirmadoPor: state.user, confirmadoTs: Date.now() } : {}) });
       AVISOS.abono(ab);
       closeSheet(); render();
-      done('Pago guardado', `${c.nombre} · ${M.fmt$(monto)}`);
-    }),
+      done('Pago guardado', `${c.nombre} · ${M.fmt$(monto)}${otro ? ' · ' + M.fechaLarga(dia).toLowerCase() : ''}`);
+    }); },
   });
 };
 ACT.abDest = (d, el) => {
