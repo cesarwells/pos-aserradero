@@ -97,7 +97,7 @@ SCREENS.cliente = ({ id }) => {
     ${(() => { const cp = DB.all('ventas').filter(v => v.clienteId === id && !v.anulada && !M.montoPago(v, 'fiado')).sort((a, b) => b.ts - a.ts); return cp.length ? `<div class="card"><h2>🧾 Compras pagadas (${cp.length})</h2><ul class="list">${cp.slice(0, 30).map(v => `<li class="tap" data-act="verVenta" data-id="${v.id}"><div class="grow"><b>${M.numVenta(v)}</b> <span class="muted small">${new Date(v.ts).toLocaleDateString('es-CL')} ${M.hora(v.ts)} · ${M.pagoTexto(v, false)}</span><div class="small">${v.items.map(it => esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) }))).join(', ')}</div></div><b>${M.fmt$(v.total)}</b></li>`).join('')}</ul></div>` : ''; })()}
     <div class="card"><h2>Movimientos</h2><ul class="list">${mov.length ? mov.map(m => m.tipo === 'v'
       ? `<li><div class="grow"><b>${M.esDev(m.v) ? 'Devolvió' : 'Llevó fiado'} ${M.numVenta(m.v)}</b> <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${esc(usuarioNombre(m.v.userId))}</span><div class="small">${m.v.items.map(it => esc(M.nombreLinea({ ...it, cantidad: Math.abs(it.cantidad) })) + (it.kind === 'madera' ? ` (${it.largo} m)` : '')).join(', ')}</div></div>${m.v.pagos ? `<div class="small muted">Compra de ${M.fmt$(m.v.total)} · ${M.pagoTexto(m.v, false)}</div>` : ''}<b class="${M.montoPago(m.v, 'fiado') < 0 ? 'ok' : 'warn'}">${M.montoPago(m.v, 'fiado') < 0 ? '' : '+'}${M.fmt$(M.montoPago(m.v, 'fiado'))}</b></li>`
-      : `<li><div class="grow"><b>Pagó</b> ${m.a.estado === 'pendiente' && can('pagos') ? '<span class="pill warn">por confirmar</span>' : m.a.estado === 'rechazado' ? '<span class="pill bad">rechazado</span>' : ''} <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${M.PAGOS[m.a.medio]?.nombre || ''} · ${esc(usuarioNombre(m.a.userId))}</span>${m.a.nota ? `<div class="small muted">${esc(m.a.nota)}</div>` : ''}</div><b class="ok" style="${m.a.estado === 'rechazado' ? 'text-decoration:line-through;opacity:.5' : ''}">−${M.fmt$(m.a.monto)}</b>${can('admin') ? `<button class="btn sm danger" data-act="borrarAbono" data-id="${m.a.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">Sin movimientos.</li>'}</ul></div>
+      : `<li><div class="grow"><b>Pagó</b> ${m.a.estado === 'pendiente' && can('pagos') ? '<span class="pill warn">por confirmar</span>' : m.a.estado === 'rechazado' ? '<span class="pill bad">rechazado</span>' : ''} <span class="muted small">${new Date(m.ts).toLocaleDateString('es-CL')} ${M.hora(m.ts)} · ${M.PAGOS[m.a.medio]?.nombre || ''} · ${esc(usuarioNombre(m.a.userId))}</span>${m.a.nota ? `<div class="small muted">${esc(m.a.nota)}</div>` : ''}</div>${m.a.medio === 'efectivo' && m.a.otraFecha && can('pagos') ? `<button class="btn sm" data-act="abCaja" data-id="${m.a.id}">${m.a.fueraCaja ? 'Sin caja' : (m.a.cajaDia || m.a.dia) === M.hoy() ? 'Caja de hoy' : 'Caja ' + new Date((m.a.cajaDia || m.a.dia) + 'T12:00').toLocaleDateString('es-CL')} ✎</button>` : ''}<b class="ok" style="${m.a.estado === 'rechazado' ? 'text-decoration:line-through;opacity:.5' : ''}">−${M.fmt$(m.a.monto)}</b>${can('admin') ? `<button class="btn sm danger" data-act="borrarAbono" data-id="${m.a.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('') : '<li class="muted">Sin movimientos.</li>'}</ul></div>
     ${can('admin') ? `<button class="btn danger block" data-act="borrarCliente" data-id="${c.id}">Borrar cliente</button>` : ''}`;
   return { title: 'Cliente', html };
 };
@@ -129,14 +129,14 @@ ACT.abono = d => {
     <label>¿Qué día pagó? <small>(cámbialo si pagó otro día)</small></label>
     <input id="abFecha" type="date" value="${M.hoy()}" max="${M.hoy()}">
     <div id="abCajaBox" class="hidden">
-      <label>¿La plata quedó en la caja de ese día?</label>
-      <div class="chips" id="abCaja"><button class="on" data-act="chip" data-v="si" style="padding:12px 14px">Sí, quedó en esa caja</button><button data-act="chip" data-v="no" style="padding:12px 14px">No pasó por la caja</button></div>
+      <label>¿En qué caja quedó la plata?</label>
+      <div class="chips" id="abCaja"><button class="on" data-act="chip" data-v="hoy" style="padding:12px 14px">En la de hoy</button><button data-act="chip" data-v="ese" style="padding:12px 14px">En la de ese día</button><button data-act="chip" data-v="no" style="padding:12px 14px">En ninguna</button></div>
       <p class="small muted" id="abCajaNota" style="margin:6px 0 0"></p>
     </div>
     <label>Nota <small>(opcional)</small></label><input id="abNota">
     <button class="btn ok block mt" id="abOk">Guardar pago</button>`, {
     focus: 'abMonto',
-    mount: el => { const fe = el.querySelector('#abFecha'); const updF = () => { const f = fe.value || M.hoy(); const ef = el.querySelector('#abMedio .on')?.dataset.v === 'efectivo'; el.querySelector('#abCajaBox').classList.toggle('hidden', f === M.hoy() || !ef); const cj = DB.get('cajas', f); el.querySelector('#abCajaNota').textContent = cj && cj.cerrada ? 'La caja de ese día ya está cerrada: si la plata estaba ahí cuando se contó, con esto ese cierre cuadra. La caja de hoy no cambia.' : 'La caja de hoy no cambia.'; }; fe.addEventListener('change', updF); el.querySelector('#abMedio').addEventListener('click', () => setTimeout(updF, 0)); updF(); el.querySelector('#abOk').addEventListener('click', () => {
+    mount: el => { const fe = el.querySelector('#abFecha'); const updF = () => { const f = fe.value || M.hoy(); const ef = el.querySelector('#abMedio .on')?.dataset.v === 'efectivo'; el.querySelector('#abCajaBox').classList.toggle('hidden', f === M.hoy() || !ef); const cj = DB.get('cajas', f); el.querySelector('#abCajaNota').textContent = cj && cj.cerrada ? 'Si eliges "la de ese día": esa caja ya está cerrada; si la plata estaba ahí cuando se contó, ese cierre cuadra.' : ''; }; fe.addEventListener('change', updF); el.querySelector('#abMedio').addEventListener('click', () => setTimeout(updF, 0)); updF(); el.querySelector('#abOk').addEventListener('click', () => {
       const monto = num('abMonto');
       if (!(monto > 0)) return toast('Escribe el monto');
       const medio = el.querySelector('#abMedio .on').dataset.v;
@@ -145,7 +145,8 @@ ACT.abono = d => {
       const otro = dia !== M.hoy();
       const [yy, mm, dd] = dia.split('-').map(Number);
       const ts = otro ? new Date(yy, mm - 1, dd, 12, 0).getTime() : Date.now();
-      const extra = otro ? { otraFecha: true, anotadaTs: Date.now(), ...(medio === 'efectivo' && el.querySelector('#abCaja .on')?.dataset.v === 'no' ? { fueraCaja: true } : {}) } : {};
+      const cajaV = el.querySelector('#abCaja .on')?.dataset.v || 'hoy';
+      const extra = otro ? { otraFecha: true, anotadaTs: Date.now(), ...(medio === 'efectivo' ? (cajaV === 'no' ? { fueraCaja: true } : cajaV === 'hoy' ? { cajaDia: M.hoy() } : {}) : {}) } : {};
       const dest = el.querySelector('#abDest .on')?.dataset.v || destinos[0].k;
       if (dest !== 'fiado') {
         const p = DB.get('pedidos', dest);
@@ -161,6 +162,22 @@ ACT.abono = d => {
       closeSheet(); render();
       done('Pago guardado', `${c.nombre} · ${M.fmt$(monto)}${otro ? ' · ' + M.fechaLarga(dia).toLowerCase() : ''}`);
     }); },
+  });
+};
+// Cambiar en qué caja quedó la plata de un pago anotado con otra fecha (no cambia la deuda)
+ACT.abCaja = d => {
+  const a = DB.get('abonos', d.id);
+  const actual = a.fueraCaja ? 'no' : (a.cajaDia || a.dia) === a.dia && a.dia !== M.hoy() ? 'ese' : 'hoy';
+  openSheet('¿En qué caja quedó la plata?', `<p style="margin-top:0">Pago de ${M.fmt$(a.monto)} del ${M.fechaLarga(a.dia).toLowerCase()}.</p>
+    <div class="chips" id="acC">${[['hoy', 'En la de hoy'], ['ese', 'En la de ese día'], ['no', 'En ninguna']].map(([k, n]) => `<button class="${k === actual ? 'on' : ''}" data-act="chip" data-v="${k}" style="padding:12px 14px">${n}</button>`).join('')}</div>
+    <p class="small muted">La deuda no cambia: solo dónde se cuenta la plata.</p>
+    <button class="btn primary block mt" id="acOk" style="min-height:58px">Guardar</button>`, {
+    mount: el => el.querySelector('#acOk').addEventListener('click', () => {
+      const v = el.querySelector('#acC .on').dataset.v;
+      const { fueraCaja, cajaDia, ...resto } = a;
+      DB.put('abonos', { ...resto, ...(v === 'no' ? { fueraCaja: true } : v === 'hoy' ? { cajaDia: M.hoy() } : {}) });
+      closeSheet(); render(); toast('Listo');
+    }),
   });
 };
 ACT.abDest = (d, el) => {
