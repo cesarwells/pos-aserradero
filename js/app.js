@@ -646,7 +646,7 @@ ACT.quitarClientePick = () => { const b = borradorPick(); state.cartCliente = nu
 ACT.quitarClienteCarro = () => { state.cartCliente = null; render(); volver(); };
 // Venta atrasada (solo admin): la venta queda en otro día. Por defecto no toca la caja de ese día.
 function fechaFila() {
-  if (state.armandoPedido || state.pedidoEntrega || !can('admin')) return '';
+  if (state.armandoPedido || !can('admin')) return ''; // también al cobrar un pedido
   const f = state.cartFecha;
   if (!f || f === M.hoy()) return `<div class="row mb" style="gap:8px"><span class="grow">📅 Fecha: <b>hoy</b></span><button class="btn sm" data-act="fechaCarro">Cambiar fecha</button></div>`;
   return `<div class="banner warn mb"><span style="font-size:1.4rem">📅</span><div class="grow"><b>Venta del ${esc(M.fechaLarga(f).toLowerCase())}</b><div class="small">${state.cartFechaCaja ? 'La plata en efectivo se suma a la caja de ese día.' : 'No toca la caja (ni la de hoy ni la de ese día).'}</div></div><button class="btn sm" data-act="fechaCarro">Cambiar</button></div>`;
