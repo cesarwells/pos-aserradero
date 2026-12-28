@@ -2,6 +2,9 @@
 // "código corto" del ícono, y iconize() lo cambia por el dibujo al mostrarlo.
 
 const P = {
+  key: '<circle cx="7.5" cy="15.5" r="4"/><path d="M10.4 12.6L20 3M16 7l3 3M14 9l2 2"/>',
+  bag: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   wood: '<rect x="3" y="8" width="18" height="8" rx="1"/><path d="M3 8l3-3h15l-3 3M21 5v8l-3 3"/><path d="M7 11h6M9 13h7"/>',
   clip: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',
   book: '<path d="M5 4h11a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2z"/><path d="M5 18a2 2 0 0 1 2-2h11M9 8h5"/>',
@@ -57,7 +60,7 @@ const MAP = {
   '☁️': 'cloud', '☁': 'cloud', '📴': 'off', '⏳': 'wait', '🧾': 'receipt', '📤': 'send', '💬': 'chat',
   '✅': 'check', '⭐': 'star', '☆': 'starO', '🧮': 'calc', '📊': 'chart', '💸': 'out', '👥': 'users',
   '🌲': 'tree', '⚙️': 'gear', '⚙': 'gear', '📞': 'phone', '📅': 'cal', '🗓️': 'cal', '🗓': 'cal', '📝': 'note',
-  '⬇️': 'down', '⬆️': 'up', '🧪': 'flask', '💲': 'tag', '↩️': 'undo', '🚚': 'truck', '＋': 'plus', '✉': 'mail', '⏸': 'pause',
+  '⬇️': 'down', '⬆️': 'up', '🧪': 'flask', '💲': 'tag', '↩️': 'undo', '🚚': 'truck', '＋': 'plus', '✉': 'mail', '⏸': 'pause', '🔑': 'key', '💼': 'bag', '👤': 'user',
 };
 const RE = new RegExp('(' + Object.keys(MAP).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gu');
 
