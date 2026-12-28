@@ -353,6 +353,7 @@ ACT.pedidoLigar = d => {
         }
         DB.put('ventas', nv);
         DB.put('pedidos', { ...p, estado: 'entregado', reabierto: false, entregadoTs: v.ts, entregadoPor: state.user, ventaId: v.id, retiros: todo ? [{ ts: Date.now(), userId: state.user, items: p.items.map((l, i) => ({ i, cantidad: l.cantidad })) }] : (p.retiros || []) });
+        if (state.pedidoEntrega === p.id) { state.pedidoEntrega = null; state.cart = []; state.descuento = 0; state.conIva = false; } // venía del cobro: no se cobra de nuevo
         closeSheet(); render(); done(`Pedido #${p.num || ''} pagado`, todo ? 'Ya se llevó todo' : 'Queda en "Pagados, falta que retiren"');
       };
       el.querySelector('#plTodo').addEventListener('click', () => ok(true));
