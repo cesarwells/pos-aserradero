@@ -125,10 +125,10 @@ SCREENS.cubica = ({ id }) => {
       </tbody><tfoot><tr><td colspan="2">Total</td><td>${t.trozos}</td><td>${m3(t.vol)}</td></tr></tfoot></table>
       <label class="mt">Precio por m³ <small>(opcional, para saber cuánto pagar)</small></label>
       ${moneyInput('cuP', c.precioM3 || '')}
-      ${t.plata ? `<div class="total-line"><span>${m3(t.vol)} m³ × ${M.fmt$(c.precioM3)}</span><b>${M.fmt$(t.plata)}</b></div>` : ''}
+      <div id="cuTot">${totLinea(c)}</div>
     </div>
     <div class="btns">
-      <a class="btn ok" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(textoCub(c))}">💬 Mandar por WhatsApp</a>
+      <a class="btn ok" id="cuWa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(textoCub(c))}">💬 Mandar por WhatsApp</a>
       <button class="btn" data-act="cubCopiar" data-id="${c.id}">📋 Copiar</button>
     </div>
     <div class="btns mt">
@@ -140,11 +140,14 @@ SCREENS.cubica = ({ id }) => {
     mount: app => {
       state._cub = id;
       const p = app.querySelector('#cuP');
-      p.addEventListener('change', () => { const c2 = DB.get('cubicaciones', id); DB.put('cubicaciones', { ...c2, precioM3: num('cuP') || 0 }); render(); });
+      // Se guarda al escribir (Safari en iPhone a veces no avisa el "change" y el precio se perdía)
+      const guardar = () => { const c2 = DB.get('cubicaciones', id); const v = num('cuP') || 0; if (!c2) return; const c3 = (c2.precioM3 || 0) === v ? c2 : DB.put('cubicaciones', { ...c2, precioM3: v }); app.querySelector('#cuTot').innerHTML = totLinea(c3); app.querySelector('#cuWa').href = 'https://wa.me/?text=' + encodeURIComponent(textoCub(c3)); };
+      p.addEventListener('input', guardar); p.addEventListener('change', guardar); p.addEventListener('blur', guardar);
     },
   };
 };
 
+function totLinea(c) { const t = totales(c); return t.plata ? `<div class="total-line"><span>${m3(t.vol)} m³ × ${M.fmt$(c.precioM3)}</span><b>${M.fmt$(t.plata)}</b></div>` : ''; }
 function textoCub(c) {
   const t = totales(c);
   const L = [`*Cubicación · ${c.nombre}*`, `${fechaCL(c.fecha)} · largo ${c.largo} m${c.nota ? ' · ' + c.nota : ''}`, ''];
