@@ -10,16 +10,20 @@ const LARGOS_CUB = ['3,20', '4,10', '5,10'];
 const largoNum = L => parseFloat(String(L).replace(',', '.'));
 // Tabla de la planilla del aserradero (3,20 m). Para otros largos se parte con
 // la misma regla de la planilla (diámetro² × largo) hasta tener la tabla real.
-const TABLA_320 = { 10: 0.032, 12: 0.057, 14: 0.063, 16: 0.082, 18: 0.104, 20: 0.128, 22: 0.155, 24: 0.184, 26: 0.216, 28: 0.251, 30: 0.288, 32: 0.328, 34: 0.37, 36: 0.415, 38: 0.462, 40: 0.512, 42: 0.564, 44: 0.62, 46: 0.677, 48: 0.737, 50: 0.8, 52: 0.865, 54: 0.933, 56: 1.004, 58: 1.016, 60: 1.152 };
+const TABLA_320 = { 10: 0.032, 12: 0.046, 14: 0.063, 16: 0.082, 18: 0.104, 20: 0.128, 22: 0.155, 24: 0.184, 26: 0.216, 28: 0.251, 30: 0.288, 32: 0.328, 34: 0.37, 36: 0.415, 38: 0.462, 40: 0.512, 42: 0.564, 44: 0.62, 46: 0.677, 48: 0.737, 50: 0.8, 52: 0.865, 54: 0.933, 56: 1.004, 58: 1.076, 60: 1.152 };
 // La planilla cubica el 4,10 como 4,00 m y el 5,10 como 5,00 m
 const LARGO_CUBICADO = { '3,20': 3.2, '4,10': 4, '5,10': 5 };
 const formula = (d, L) => Math.round((d / 100) ** 2 * (LARGO_CUBICADO[L] || largoNum(L)) * 1000) / 1000;
 const HASTA = 80; // diámetros de más de 60 sí se usan (usuario 29-12); se calculan con la misma regla
 function tablaFormula(L, hasta = HASTA) { const t = {}; for (let d = 10; d <= hasta; d += 2) t[d] = formula(d, L); return t; }
 
+// El Excel traía 58 = 1,016 y 12 = 0,057, errores de tipeo: la regla JAS da 1,076 y 0,046 (corregido 29-12)
+const MAL_320 = { 58: [1.016, 1.076], 12: [0.057, 0.046] };
+const corregir = (tabla, conteo = null) => { let t = tabla; for (const [d, [mal, bien]] of Object.entries(MAL_320)) if (t && t[d] === mal && !(conteo && conteo[d])) t = { ...t, [d]: bien }; return t; };
 export function tablas() {
   const c = DB.get('config', 'config') || {};
-  const t = c.cubTablas || {};
+  const t = { ...(c.cubTablas || {}) };
+  if (t['3,20'] && t['3,20'].valores) t['3,20'] = { ...t['3,20'], valores: corregir(t['3,20'].valores) };
   return {
     '3,20': t['3,20'] || { valores: { ...tablaFormula('3,20'), ...TABLA_320 }, confirmada: true },
     '4,10': t['4,10'] || { valores: tablaFormula('4,10'), confirmada: true }, // planilla pestaña 4,00
@@ -96,8 +100,10 @@ ACT.cubNueva = () => {
 // ---------- Contar ----------
 SCREENS.cubica = ({ id }) => {
   if (!can('cubicacion')) return sinPermiso;
-  const c = DB.get('cubicaciones', id);
+  let c = DB.get('cubicaciones', id);
   if (!c) return { title: 'Cubicación', html: '<div class="card">No encontrada.</div>' };
+  // Cubicaciones sin trozos de esas medidas toman el valor corregido; las que ya los tienen quedan igual
+  if (c.largo === '3,20') { const t = corregir(c.tabla, c.conteo); if (t !== c.tabla) c = DB.put('cubicaciones', { ...c, tabla: t }); }
   const t = totales(c);
   const resta = state.cubResta;
   const html = `
