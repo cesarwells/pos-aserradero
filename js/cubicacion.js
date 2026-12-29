@@ -14,13 +14,14 @@ const TABLA_320 = { 10: 0.032, 12: 0.057, 14: 0.063, 16: 0.082, 18: 0.104, 20: 0
 // La planilla cubica el 4,10 como 4,00 m y el 5,10 como 5,00 m
 const LARGO_CUBICADO = { '3,20': 3.2, '4,10': 4, '5,10': 5 };
 const formula = (d, L) => Math.round((d / 100) ** 2 * (LARGO_CUBICADO[L] || largoNum(L)) * 1000) / 1000;
-function tablaFormula(L, hasta = 60) { const t = {}; for (let d = 10; d <= hasta; d += 2) t[d] = formula(d, L); return t; }
+const HASTA = 80; // diámetros de más de 60 sí se usan (usuario 29-12); se calculan con la misma regla
+function tablaFormula(L, hasta = HASTA) { const t = {}; for (let d = 10; d <= hasta; d += 2) t[d] = formula(d, L); return t; }
 
 export function tablas() {
   const c = DB.get('config', 'config') || {};
   const t = c.cubTablas || {};
   return {
-    '3,20': t['3,20'] || { valores: TABLA_320, confirmada: true },
+    '3,20': t['3,20'] || { valores: { ...tablaFormula('3,20'), ...TABLA_320 }, confirmada: true },
     '4,10': t['4,10'] || { valores: tablaFormula('4,10'), confirmada: true }, // planilla pestaña 4,00
     // Tabla de la planilla (pestaña 5,00): 10–54 cm; 56–60 con la misma regla
     '5,10': t['5,10'] || { valores: tablaFormula('5,10'), confirmada: true },
@@ -28,7 +29,12 @@ export function tablas() {
   };
 }
 const m3 = v => (Math.round(v * 1000) / 1000).toLocaleString('es-CL', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-const diametros = c => Object.keys(c.tabla).map(Number).sort((a, b) => a - b);
+// 10 y 12 no se usan (usuario 29-12): no salen como botón, salvo que esa cubicación ya tenga trozos de esa medida
+const NO_USADOS = new Set([10, 12]);
+const tablaActual = L => { const t = tablas()[L]; const v = t ? t.valores : {}; return { ...tablaFormula(L), ...v }; };
+const diametros = c => [...new Set([...Object.keys(c.tabla), ...Object.keys(tablaActual(c.largo))].map(Number))].filter(d => !NO_USADOS.has(d) || (c.conteo || {})[d]).sort((a, b) => a - b);
+// Agrega a la tabla de la cubicación las medidas que le falten (no cambia las que ya tenía)
+const conTabla = c => ({ ...c, tabla: { ...tablaActual(c.largo), ...c.tabla } });
 export function totales(c) {
   let trozos = 0, vol = 0;
   for (const [d, n] of Object.entries(c.conteo || {})) { trozos += n; vol += n * (c.tabla[d] || 0); }
@@ -148,7 +154,7 @@ ACT.cubTap = d => {
   const n = c.conteo[d.d] || 0;
   if (state.cubResta && !n) return;
   const delta = state.cubResta ? -1 : 1;
-  DB.put('cubicaciones', { ...c, conteo: { ...c.conteo, [d.d]: n + delta }, ultimos: [...(c.ultimos || []), delta * Number(d.d)].slice(-300) });
+  DB.put('cubicaciones', { ...conTabla(c), conteo: { ...c.conteo, [d.d]: n + delta }, ultimos: [...(c.ultimos || []), delta * Number(d.d)].slice(-300) });
   if (navigator.vibrate) navigator.vibrate(25);
   const y = window.scrollY; render(); window.scrollTo(0, y);
 };
@@ -168,7 +174,7 @@ ACT.cubEscribir = () => {
     mount: el => el.querySelector('#ceOk').addEventListener('click', () => {
       const conteo = {};
       for (const d of diametros(c)) { const n = Math.max(0, Math.round(num('ce' + d) || 0)); if (n) conteo[d] = n; }
-      DB.put('cubicaciones', { ...c, conteo, ultimos: [] });
+      DB.put('cubicaciones', { ...conTabla(c), conteo, ultimos: [] });
       closeSheet(); render();
     }),
   });
