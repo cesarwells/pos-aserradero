@@ -55,7 +55,7 @@ SCREENS.cubicacion = () => {
   const porCli = {};
   for (const c of all) { const k = c.nombre.trim().toUpperCase(); (porCli[k] = porCli[k] || []).push(c); }
   const clientes = Object.keys(porCli).sort((a, b) => porCli[b][0].fecha.localeCompare(porCli[a][0].fecha));
-  const fila = c => { const t = totales(c); return `<li class="tap" data-act="go" data-to="cubica" data-id="${c.id}"><div class="grow"><b>${fechaCL(c.fecha)}</b> <span class="pill">${c.largo} m</span><div class="small muted">${t.trozos} trozos${c.nota ? ' · ' + esc(c.nota) : ''}</div></div><div class="right"><b>${m3(t.vol)} m³</b>${t.plata ? `<div class="small muted">${M.fmt$(t.plata)}</div>` : ''}</div></li>`; };
+  const fila = c => { const t = totales(c); return `<li class="tap" data-act="go" data-to="cubica" data-id="${c.id}"><div class="grow"><b>${fechaCL(c.fecha)}</b> <span class="pill">${c.largo} m</span><div class="small muted">${t.trozos} trozos${c.nota ? ' · ' + esc(c.nota) : ''}</div></div><div class="right"><b>${m3(t.vol)} m³</b>${t.plata ? `<div class="small muted">${M.fmt$(t.plata)}</div>` : ''}</div><button class="btn sm danger" data-act="cubBorrar" data-id="${c.id}" aria-label="Borrar" style="margin-left:8px">🗑</button></li>`; };
   const html = `
     <button class="btn primary block mb" data-act="cubNueva" style="min-height:64px">＋ Nueva cubicación</button>
     <input id="cubQ" placeholder="🔍 Buscar cliente" value="${esc(state.cubBuscar || '')}" autocomplete="off" style="margin-bottom:12px">
@@ -199,7 +199,7 @@ ACT.cubEditar = d => {
     }),
   });
 };
-ACT.cubBorrar = d => confirmSheet('¿Borrar esta cubicación?', 'No se puede deshacer.', 'Borrar', () => { DB.remove('cubicaciones', d.id); go('cubicacion', {}, false); }, true);
+ACT.cubBorrar = d => { const c = DB.get('cubicaciones', d.id); const t = c ? totales(c) : { trozos: 0, vol: 0 }; confirmSheet('¿Borrar esta cubicación?', `${c ? esc(c.nombre) + ' · ' + fechaCL(c.fecha) + ' · ' : ''}${t.trozos} trozos, ${m3(t.vol)} m³. No se puede deshacer.`, 'Borrar', () => { DB.remove('cubicaciones', d.id); closeSheet(); go('cubicacion', {}, false); toast('Cubicación borrada'); }, true); };
 
 // ---------- Tablas de medidas ----------
 SCREENS.cubTablas = () => {
