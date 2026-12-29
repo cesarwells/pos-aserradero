@@ -64,7 +64,8 @@ SCREENS.cubicacion = () => {
       const anios = [...new Set(lista.map(c => c.fecha.slice(0, 4)))];
       const tot = lista.reduce((s, c) => s + totales(c).vol, 0);
       return `<details class="card" ${i === 0 || q ? 'open' : ''}><summary class="row" style="cursor:pointer;list-style:none"><div class="grow"><h2 style="margin:0">📁 ${esc(lista[0].nombre)}</h2><div class="small muted">${lista.length} ${lista.length === 1 ? 'cubicación' : 'cubicaciones'} · ${m3(tot)} m³ en total</div></div><span class="muted">▾</span></summary>
-        ${anios.map(a => `<h3 style="margin:12px 0 4px">${a}</h3><ul class="list">${lista.filter(c => c.fecha.startsWith(a)).map(fila).join('')}</ul>`).join('')}</details>`;
+        ${anios.map(a => `<h3 style="margin:12px 0 4px">${a}</h3><ul class="list">${lista.filter(c => c.fecha.startsWith(a)).map(fila).join('')}</ul>`).join('')}
+        <button class="btn block mt" data-act="cubNueva" data-nombre="${esc(lista[0].nombre)}">＋ Otra cubicación para ${esc(lista[0].nombre)}</button></details>`;
     }).join('') : `<div class="card muted">${q ? 'No hay cubicaciones con ese nombre.' : 'Todavía no hay cubicaciones. Toca "Nueva cubicación" para empezar.'}</div>`}
     <button class="btn ghost block mt" data-act="go" data-to="cubTablas">📏 Tablas de medidas (m³ por trozo)</button>`;
   return {
@@ -76,17 +77,18 @@ SCREENS.cubicacion = () => {
   };
 };
 
-ACT.cubNueva = () => {
+ACT.cubNueva = (d = {}) => {
   const nombres = [...new Set(DB.all('cubicaciones').map(c => c.nombre))].sort();
-  openSheet('Nueva cubicación', `
+  const ultLargo = d.nombre ? (DB.all('cubicaciones').filter(c => c.nombre.trim().toUpperCase() === d.nombre.trim().toUpperCase()).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.ts - a.ts)[0] || {}).largo : null;
+  openSheet(d.nombre ? 'Otra cubicación para ' + esc(d.nombre) : 'Nueva cubicación', `
     <label>Cliente</label>
-    <input id="cnN" list="cnL" placeholder="Ej: Rolando" autocomplete="off">
+    <input id="cnN" list="cnL" placeholder="Ej: Rolando" autocomplete="off" value="${esc(d.nombre || '')}">
     <datalist id="cnL">${nombres.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     <label>Fecha</label><input id="cnF" type="date" value="${M.hoy()}">
-    <label>Largo</label><div class="chips" id="cnLa">${Object.keys(tablas()).map((l, i) => `<button class="${i === 0 ? 'on' : ''}" data-act="chip" data-v="${l}">${l} m</button>`).join('')}</div>
+    <label>Largo</label><div class="chips" id="cnLa">${Object.keys(tablas()).map((l, i, ls) => `<button class="${(ls.includes(ultLargo) ? l === ultLargo : i === 0) ? 'on' : ''}" data-act="chip" data-v="${l}">${l} m</button>`).join('')}</div>
     <label>Nota <small>(opcional)</small></label><input id="cnO" placeholder="Ej: camión 1, pino" autocomplete="off">
     <button class="btn primary block mt" id="cnOk">Empezar a contar</button>`, {
-    focus: 'cnN',
+    focus: d.nombre ? null : 'cnN',
     mount: el => el.querySelector('#cnOk').addEventListener('click', () => {
       const nombre = val('cnN').trim();
       if (!nombre) return toast('Escribe el nombre del cliente');
@@ -132,6 +134,7 @@ SCREENS.cubica = ({ id }) => {
       <button class="btn" data-act="cubCopiar" data-id="${c.id}">📋 Copiar</button>
     </div>
     <div class="btns mt">
+      <button class="btn sm" data-act="cubNueva" data-nombre="${esc(c.nombre)}">＋ Otra para ${esc(c.nombre)}</button>
       <button class="btn sm" data-act="cubEditar" data-id="${c.id}">Cambiar cliente, fecha o nota</button>
       <button class="btn sm danger" data-act="cubBorrar" data-id="${c.id}">Borrar</button>
     </div>`;
