@@ -707,7 +707,8 @@ ACT.verCarro = () => {
     ${iva ? `<div class="row small"><span class="grow">IVA 19%</span><b>+${M.fmt$(iva)}</b></div>` : ''}
     ${desc ? `<div class="row small ok"><span class="grow">Descuento</span><b>−${M.fmt$(desc)}</b></div>` : ''}
     <div class="total-line"><span>Total</span><b>${M.fmt$(total)}</b></div>
-    <div class="btns"><button class="btn danger" data-act="vaciarCarro">Borrar todo</button>${state.armandoPedido || state.pedidoEntrega ? '' : '<button class="btn" data-act="enEspera">⏸ En espera</button>'}<button class="btn ok" data-act="cobrar" style="flex:1.5">Cobrar ›</button></div>`);
+    <div class="btns"><button class="btn danger" data-act="vaciarCarro">Borrar todo</button>${state.armandoPedido || state.pedidoEntrega ? '' : '<button class="btn" data-act="enEspera">⏸ En espera</button>'}<button class="btn ok" data-act="cobrar" style="flex:1.5">Cobrar ›</button></div>
+    ${!state.armandoPedido && !state.pedidoEntrega ? `<button class="btn block mt" data-act="pagar" data-m="fiado" style="min-height:58px;background:${M.PAGOS.fiado.color};color:#fff">📒 Dejar todo fiado${state.cartCliente && DB.get('clientes', state.cartCliente) ? ' a ' + esc(DB.get('clientes', state.cartCliente).nombre) : ''}</button>` : ''}`);
 };
 ACT.nombreCarro = () => {
   openSheet('¿De quién es la venta?', `<label>Nombre <small>(opcional)</small></label><input id="ncN" value="${esc(state.cartNombre || '')}" placeholder="Ej: Jimena, camioneta roja" autocomplete="off">
