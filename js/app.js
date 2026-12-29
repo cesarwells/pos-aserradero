@@ -494,6 +494,7 @@ ACT.pick = d => {
       <button class="btn" data-act="qAdd" style="flex:1">＋ Agregar otra cosa</button>
       <button class="btn ${state.armandoPedido ? 'primary' : 'ok'}" data-act="qCobrar" style="flex:1.3">${state.armandoPedido ? '📋 Guardar pedido' : 'Cobrar ›'}</button>
     </div>
+    ${state.armandoPedido || state.pedidoEntrega ? '' : `<button class="btn block mt" data-act="qFiar" style="min-height:58px;background:${M.PAGOS.fiado.color};color:#fff">📒 Fiar${state.cartCliente && DB.get('clientes', state.cartCliente) ? ' a ' + esc(DB.get('clientes', state.cartCliente).nombre) : ''}</button>`}
     ${state.armandoPedido || state.pedidoEntrega ? '' : (() => { const c = state.cartCliente ? DB.get('clientes', state.cartCliente) : null; return c ? `<div class="btns mt" style="margin-bottom:0"><button class="btn" data-act="clientePick" style="flex:1">👤 Cliente: ${esc(c.nombre)} · cambiar</button><button class="btn" data-act="quitarClientePick" aria-label="Quitar cliente" style="flex:none">✕</button></div>` : '<button class="btn block mt" data-act="clientePick">👤 Agregar cliente</button>'; })()}
     <button class="btn ghost block sm mt" data-act="toggleAcabando" data-id="${p.id}">${p.acabando ? '✔ Marcado como "se está acabando" · quitar' : '⚠️ Avisar que se está acabando'}</button>`;
   openSheet(esc(M.nombreProducto(p)), body, {
@@ -563,6 +564,7 @@ function addFromSheet() {
 }
 ACT.qAdd = () => { if (addFromSheet()) { closeSheet(); render(); toast('Agregado. Elige otro producto.'); } };
 ACT.qCobrar = () => { if (addFromSheet()) { render(); if (state.armandoPedido) pedidoDesdeCarro(); else cobrar(); } };
+ACT.qFiar = () => { if (addFromSheet()) { render(); ACT.pagar({ m: 'fiado' }); } };
 ACT.salirPedido = () => { state.armandoPedido = false; state.cart = []; render(); };
 ACT.toggleAcabando = d => {
   const p = DB.get('productos', d.id);
