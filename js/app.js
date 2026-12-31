@@ -1076,9 +1076,16 @@ export function clienteForm(c, onSave, nombreSug = '') {
       const nombre = val('clNom'), telefono = val('clTel');
       if (!nombre) return toast('Falta el nombre');
       if (telefono && telefono.replace(/\D/g, '').length < 8) return toast('Revisa el teléfono (o déjalo vacío)');
-      const rec = DB.put('clientes', { ...(c || { creado: Date.now(), creadoPor: state.user }), nombre, telefono, direccion: val('clDir'), notas: val('clNot') });
-      closeSheet();
-      onSave && onSave(rec);
+      const guardar = () => { const rec = DB.put('clientes', { ...(c || { creado: Date.now(), creadoPor: state.user }), nombre, telefono, direccion: val('clDir'), notas: val('clNot') }); closeSheet(); onSave && onSave(rec); };
+      // Si ya hay un cliente con ese nombre, preguntar antes de crear otro igual (así no quedan dos fichas)
+      const ya = DB.all('clientes').find(x => !x.oculto && x.id !== c?.id && normNombre(x.nombre) === normNombre(nombre));
+      if (!ya) return guardar();
+      const deb = Math.max(0, M.deudaCliente(ya.id).deuda) + M.faltaPedidos(ya.id);
+      openSheet('Ese cliente ya existe', `<p style="margin-top:0;font-size:1.1rem">Ya tienes a <b>${esc(ya.nombre)}</b>${ya.telefono ? ' (' + esc(ya.telefono) + ')' : ''}${deb > 0 ? `, que debe <b class="warn">${M.fmt$(deb)}</b>` : ''}.</p>
+        <button class="btn primary block" id="clUsar" style="min-height:60px">Usar ${esc(ya.nombre)}</button>
+        <button class="btn block mt" id="clOtro">Es otra persona, crear igual</button>`, {
+        mount: el2 => { el2.querySelector('#clUsar').addEventListener('click', () => { closeSheet(); onSave && onSave(ya); }); el2.querySelector('#clOtro').addEventListener('click', guardar); },
+      });
     }),
   });
 }

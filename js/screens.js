@@ -41,8 +41,13 @@ SCREENS.fiados = () => {
   html += `<div class="kpis"><div class="kpi"><div class="l">Total que nos deben</div><div class="v warn">${M.fmt$(total)}</div></div><div class="kpi"><div class="l">Clientes que deben</div><div class="v">${cs.filter(x => x.tot > 0).length}</div></div></div>
     <div class="row mb"><input id="fBuscar" placeholder="Buscar cliente" value="${esc(state.fBuscar || '')}" autocomplete="off"><button class="btn primary" data-act="nuevoCliente" style="flex:none">＋ Nuevo</button></div>`;
   html += `<div class="card"><h2>Deben</h2><ul class="list">${deben.length ? deben.map(x => `<li class="tap" data-act="go" data-to="cliente" data-id="${x.c.id}"><div class="grow"><b>${esc(x.c.nombre)}</b><div class="muted small">${[esc(x.c.telefono), x.ped ? (x.d.deuda > 0 ? `fiado ${M.fmt$(x.d.deuda)} · pedido ${M.fmt$(x.ped)}` : `pedido por pagar`) : '', x.d.pendiente ? `<span class="warn">avisó pago ${M.fmt$(x.d.pendiente)}</span>` : ''].filter(Boolean).join(' · ')}</div></div><b class="warn" style="font-size:1.15rem">${M.fmt$(x.tot)}</b><span class="muted">›</span></li>`).join('') : '<li class="muted">Nadie debe</li>'}</ul></div>`;
+  // Clientes con el mismo nombre (dos fichas): aviso para juntarlas
+  const grupos = {};
+  for (const x of cs) { const k = x.c.nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(); (grupos[k] = grupos[k] || []).push(x.c); }
+  const rep = Object.values(grupos).filter(g => g.length > 1);
+  if (rep.length && can('admin') && !q) html = html.replace('<div class="card"><h2>Deben</h2>', `<div class="card" style="border:3px solid #ffe082"><h2>⚠️ Clientes repetidos</h2><p class="small muted" style="margin-top:0">Hay más de una ficha con el mismo nombre. Por eso uno sale debiendo y otro al día.</p><ul class="list">${rep.map(g => `<li><div class="grow"><b>${esc(g[0].nombre)}</b><div class="small muted">${g.length} fichas</div></div><button class="btn sm primary" data-act="juntarClientes" data-ids="${g.map(c => c.id).join(',')}">Juntar</button></li>`).join('')}</ul></div><div class="card"><h2>Deben</h2>`);
   if (aldia.length) html += `<div class="card"><h2>Al día</h2><ul class="list">${aldia.map(x => `<li class="tap" data-act="go" data-to="cliente" data-id="${x.c.id}"><div class="grow"><b>${esc(x.c.nombre)}</b><div class="muted small">${esc(x.c.telefono)}</div></div><span class="pill ok">Al día</span><span class="muted">›</span></li>`).join('')}</ul></div>`;
-  if (ocultos.length && can('admin')) html += `<details class="card"><summary style="cursor:pointer;font-weight:600">Clientes borrados (${ocultos.length})</summary><ul class="list mt">${ocultos.map(c => `<li><div class="grow"><b>${esc(c.nombre)}</b><div class="muted small">borrado ${c.ocultoTs ? new Date(c.ocultoTs).toLocaleDateString('es-CL') : ''}</div></div><button class="btn sm" data-act="recuperarCliente" data-id="${c.id}">Recuperar</button></li>`).join('')}</ul></details>`;
+  if (ocultos.length && can('admin')) html += `<details class="card"><summary style="cursor:pointer;font-weight:600">Clientes borrados (${ocultos.length})</summary><ul class="list mt">${ocultos.map(c => `<li><div class="grow"><b>${esc(c.nombre)}</b><div class="muted small">${c.juntadoEn ? 'juntado con ' + esc(DB.get('clientes', c.juntadoEn)?.nombre || 'otro') : 'borrado'} ${c.ocultoTs ? new Date(c.ocultoTs).toLocaleDateString('es-CL') : ''}</div></div><button class="btn sm" data-act="recuperarCliente" data-id="${c.id}">Recuperar</button></li>`).join('')}</ul></details>`;
   return {
     title: 'Fiados', html,
     mount: app => {
@@ -50,6 +55,24 @@ SCREENS.fiados = () => {
       i.addEventListener('input', () => { state.fBuscar = i.value; const p = i.selectionStart; render(); const j = document.getElementById('fBuscar'); j.focus(); j.setSelectionRange(p, p); });
     },
   };
+};
+// Junta fichas repetidas en una: queda la que tiene más movimientos; lo de las otras pasa a esa (nada se borra: las otras quedan en "Clientes borrados")
+ACT.juntarClientes = d => {
+  const cs = d.ids.split(',').map(id => DB.get('clientes', id)).filter(Boolean);
+  const usos = id => DB.COLS.reduce((n, col) => n + DB.all(col).filter(r => r.clienteId === id).length, 0);
+  cs.sort((a, b) => usos(b.id) - usos(a.id) || (a.creado || 0) - (b.creado || 0));
+  const [queda, ...otros] = cs;
+  const deb = id => Math.max(0, M.deudaCliente(id).deuda) + M.faltaPedidos(id);
+  confirmSheet(`¿Juntar a ${esc(queda.nombre)}?`, `Quedará una sola ficha con todo junto: ventas, fiados, pagos y pedidos. ${cs.map(c => `<br>• ${esc(c.nombre)}${c.telefono ? ' · ' + esc(c.telefono) : ''}: ${deb(c.id) > 0 ? 'debe ' + M.fmt$(deb(c.id)) : 'al día'}`).join('')}<br><br>Lo que se debía no cambia, solo se suma en una ficha.`, 'Juntar', () => {
+    let fusion = { ...queda };
+    for (const o of otros) {
+      for (const col of DB.COLS) for (const r of DB.all(col)) if (r.clienteId === o.id) DB.put(col, { ...r, clienteId: queda.id, clienteAntes: o.id });
+      for (const k of ['telefono', 'direccion', 'notas']) if (!fusion[k] && o[k]) fusion[k] = o[k];
+      DB.put('clientes', { ...o, oculto: true, ocultoTs: Date.now(), ocultoPor: state.user, juntadoEn: queda.id });
+    }
+    DB.put('clientes', fusion);
+    closeSheet(); render(); toast('Listo, quedó una sola ficha');
+  });
 };
 ACT.nuevoCliente = () => clienteForm(null, c => go('cliente', { id: c.id }));
 ACT.editarCliente = d => clienteForm(DB.get('clientes', d.id), () => render());
