@@ -1,12 +1,13 @@
 // Préstamos y anticipos a trabajadores.
 // - Prestar = salida de caja (motivo 'anticipo') con trabajadorId. Sale de la caja del día elegido.
 // - Devolución (colección 'devprestamos'): en efectivo entra a la caja de ese día; descontada del sueldo no toca la caja.
-// - Lo que no se devuelve en el mes sigue pendiente: la deuda es la suma de todo.
+// - El anticipo es un ADELANTO DEL SUELDO (no se devuelve; pedido del usuario 31-12): por mes, sueldo − anticipos = lo que falta pagarle.
+//   Las devoluciones antiguas (si hay) solo restan a los anticipos del mes; ya no se anotan nuevas.
 import * as DB from './db.js';
 import * as M from './model.js';
 import { state, SCREENS, ACT, esc, val, num, can, segDeudas, toast, done, openSheet, closeSheet, go, render, moneyInput, confirmSheet } from './ui.js';
 import { AVISOS } from './notify.js';
-import { fichaTrabajador } from './costos.js';
+import { fichaTrabajador, sueldosPeriodo } from './costos.js';
 
 const nombreT = id => DB.get('trabajadores', id)?.nombre || 'Trabajador';
 const prestamosDe = id => DB.all('salidas').filter(s => s.motivo === 'anticipo' && s.trabajadorId === id);
@@ -106,43 +107,40 @@ ACT.devolverPrestamo = d => devolucionSheet(d.id || null);
 SCREENS.prestamos = () => {
   if (!can('prestamos')) return { title: 'Anticipos', html: '' };
   const mes = state.prMes || mesDe(M.hoy());
-  const ts = DB.all('trabajadores').map(t => {
-    const d = deudaTrabajador(t.id);
-    const pm = prestamosDe(t.id).filter(s => mesDe(s.dia) === mes).reduce((a, s) => a + s.monto, 0);
-    const dm = devolucionesDe(t.id).filter(x => mesDe(x.dia) === mes).reduce((a, x) => a + x.monto, 0);
-    return { t, d, pm, dm };
-  }).sort((a, b) => b.d.debe - a.d.debe || a.t.nombre.localeCompare(b.t.nombre));
-  const meses = [...new Set([mesDe(M.hoy()), ...DB.all('salidas').filter(s => s.motivo === 'anticipo' && s.trabajadorId).map(s => mesDe(s.dia)), ...DB.all('devprestamos').map(x => mesDe(x.dia))])].sort().reverse();
-  const total = ts.reduce((a, x) => a + Math.max(0, x.d.debe), 0);
-  const totMes = ts.reduce((a, x) => a + x.pm, 0), devMes = ts.reduce((a, x) => a + x.dm, 0);
+  const meses = [...new Set([mesDe(M.hoy()), ...DB.all('salidas').filter(s => s.motivo === 'anticipo' && s.trabajadorId).map(s => mesDe(s.dia))])].sort().reverse();
+  const R = resumenMes(mes), verSueldo = can('admin');
+  const tot = k => R.reduce((a, r) => a + (r[k] || 0), 0);
+  const conSu = R.filter(r => r.sueldo != null);
   const html = `
     ${segDeudas('prestamos')}
-    <div class="kpis"><div class="kpi"><div class="l">Nos deben los trabajadores</div><div class="v warn">${M.fmt$(total)}</div></div><div class="kpi"><div class="l">Anticipos del mes</div><div class="v">${M.fmt$(totMes)}</div><div class="small muted">devolvieron ${M.fmt$(devMes)}</div></div></div>
-    <div class="btns mb"><button class="btn primary" data-act="prestar" style="flex:1;min-height:60px">💸 Dar anticipo</button><button class="btn ok" data-act="devolverPrestamo" style="flex:1;min-height:60px">💵 Anotar devolución</button></div>
+    <div class="kpis"><div class="kpi"><div class="l">Anticipos de ${nombreMes(mes).split(' ')[0].toLowerCase()}</div><div class="v">${M.fmt$(tot('anticipos'))}</div></div>${verSueldo ? `<div class="kpi"><div class="l">Falta pagarles</div><div class="v warn">${conSu.length ? M.fmt$(conSu.reduce((a, r) => a + r.falta, 0)) : '—'}</div><div class="small muted">${conSu.length ? 'sueldo − anticipos' : 'falta anotar sueldos'}</div></div>` : ''}</div>
+    <button class="btn primary block mb" data-act="prestar" style="min-height:60px">💸 Dar anticipo</button>
     <label>Mes</label><div class="chips mb">${meses.map(m => `<button class="${m === mes ? 'on' : ''}" data-act="prMes" data-v="${m}">${nombreMes(m)}</button>`).join('')}</div>
-    <div class="card"><h2>Reporte de ${nombreMes(mes)}</h2>
-      ${ts.length ? `<div style="overflow-x:auto"><table class="t" style="font-size:.82rem"><thead><tr><th>Nombre</th><th class="n">Venía</th><th class="n">Pidió</th><th class="n">Devolvió</th><th class="n">Debe</th></tr></thead><tbody>
-        ${resumenMes(mes).map(r => `<tr class="tap" data-act="go" data-to="trabajador" data-id="${r.t.id}"><td><b>${esc(r.t.nombre)}</b></td><td class="n">${M.fmt$(r.antes)}</td><td class="n bad">${M.fmt$(r.pidio)}</td><td class="n ok">${M.fmt$(r.devolvio)}</td><td class="n"><b class="${r.cierre > 0 ? 'warn' : 'ok'}">${M.fmt$(r.cierre)}</b></td></tr>`).join('')}
-        ${(() => { const R = resumenMes(mes); const t = k => R.reduce((a, r) => a + r[k], 0); return `<tr><td><b>Total</b></td><td class="n">${M.fmt$(t('antes'))}</td><td class="n bad"><b>${M.fmt$(t('pidio'))}</b></td><td class="n ok"><b>${M.fmt$(t('devolvio'))}</b></td><td class="n"><b>${M.fmt$(t('cierre'))}</b></td></tr>`; })()}
+    <div class="card"><h2>${nombreMes(mes)}</h2>
+      ${R.length ? `<div style="overflow-x:auto"><table class="t" style="font-size:.85rem"><thead><tr><th>Nombre</th>${verSueldo ? '<th class="n">Sueldo</th>' : ''}<th class="n">Anticipos</th>${verSueldo ? '<th class="n">Falta pagar</th>' : ''}</tr></thead><tbody>
+        ${R.map(r => `<tr class="tap" data-act="go" data-to="trabajador" data-id="${r.t.id}"><td><b>${esc(r.t.nombre)}</b></td>${verSueldo ? `<td class="n">${r.sueldo != null ? M.fmt$(r.sueldo) : '<span class="muted">—</span>'}</td>` : ''}<td class="n bad">${M.fmt$(r.anticipos)}</td>${verSueldo ? `<td class="n"><b class="warn">${r.sueldo != null ? M.fmt$(r.falta) : '—'}</b></td>` : ''}</tr>`).join('')}
+        <tr><td><b>Total</b></td>${verSueldo ? `<td class="n"><b>${M.fmt$(conSu.reduce((a, r) => a + r.sueldo, 0))}</b></td>` : ''}<td class="n bad"><b>${M.fmt$(tot('anticipos'))}</b></td>${verSueldo ? `<td class="n"><b>${M.fmt$(conSu.reduce((a, r) => a + r.falta, 0))}</b></td>` : ''}</tr>
       </tbody></table></div>
-      <p class="muted small" style="margin:8px 0 0">"Venía" es lo que debía al empezar el mes. "Debe" es lo que debe al final del mes (o hoy).</p>` : '<p class="muted">Todavía no hay anticipos. Toca "Dar anticipo" para anotar el primero.</p>'}
+      <p class="muted small" style="margin:8px 0 0">El anticipo es un adelanto del sueldo: no se devuelve.${verSueldo ? ' "Falta pagar" = sueldo del mes − anticipos, lo que se le paga a fin de mes. Si sale "—", toca al trabajador y pon su sueldo.' : ''}</p>` : '<p class="muted">No hay anticipos este mes. Toca "Dar anticipo" para anotar uno.</p>'}
     </div>
-    ${resumenMes(mes).filter(r => r.movs.length).map(r => `<div class="card"><h2>${esc(r.t.nombre)} · ${nombreMes(mes)}</h2><ul class="list">${r.movs.map(m => `<li><div class="grow"><b>${fechaCorta(m.dia)}</b> · ${m.tipo === 'p' ? 'Pidió plata' : 'Devolvió' + (m.x.medio === 'sueldo' ? ' (del sueldo)' : '')}${m.nota ? `<div class="muted small">${esc(m.nota)}</div>` : ''}</div><b class="${m.tipo === 'p' ? 'bad' : 'ok'}">${m.tipo === 'p' ? '' : '−'}${M.fmt$(m.x.monto)}</b></li>`).join('')}</ul><div class="row" style="margin-top:6px"><span class="grow muted">Debe al cierre</span><b>${M.fmt$(r.cierre)}</b></div></div>`).join('')}
-    ${ts.length ? `<button class="btn block" data-act="pdfPrestamos" data-v="${mes}" style="min-height:58px">📤 Reporte de ${nombreMes(mes)} en PDF</button>` : ''}`;
+    ${R.filter(r => r.movs.length).map(r => `<div class="card"><h2>${esc(r.t.nombre)}</h2><ul class="list">${r.movs.map(m => `<li><div class="grow"><b>${fechaCorta(m.dia)}</b> · ${m.tipo === 'p' ? 'Anticipo' : 'Devolvió' + (m.x.medio === 'sueldo' ? ' (del sueldo)' : '')}${m.nota ? `<div class="muted small">${esc(m.nota)}</div>` : ''}</div><b class="${m.tipo === 'p' ? 'bad' : 'ok'}">${m.tipo === 'p' ? '' : '−'}${M.fmt$(m.x.monto)}</b></li>`).join('')}</ul>${verSueldo && r.sueldo != null ? `<div class="row" style="margin-top:6px"><span class="grow muted">Sueldo ${M.fmt$(r.sueldo)} − anticipos ${M.fmt$(r.anticipos)}</span><b>Falta ${M.fmt$(r.falta)}</b></div>` : ''}</div>`).join('')}
+    ${R.length ? `<button class="btn block" data-act="pdfPrestamos" data-v="${mes}" style="min-height:58px">📤 ${nombreMes(mes)} en PDF</button>` : ''}`;
   return { title: 'Anticipos a trabajadores', html };
 };
 ACT.prMes = d => { state.prMes = d.v; render(); };
 
-// Resumen mensual por trabajador: lo que venía, lo que pidió y devolvió en el mes, y lo que debe al cierre
+// Por trabajador y mes: sueldo del mes completo, anticipos del mes (adelantos del sueldo, no se devuelven) y lo que falta pagarle
 export function resumenMes(mes) {
+  const [y, m] = mes.split('-').map(Number);
+  const sus = sueldosPeriodo(mes + '-01', M.hoy(new Date(y, m, 0)), true);
   return DB.all('trabajadores').sort((a, b) => a.nombre.localeCompare(b.nombre)).map(t => {
-    const ps = prestamosDe(t.id), ds = devolucionesDe(t.id);
-    const antes = ps.filter(s => mesDe(s.dia) < mes).reduce((a, s) => a + s.monto, 0) - ds.filter(x => mesDe(x.dia) < mes).reduce((a, x) => a + x.monto, 0);
-    const pm = ps.filter(s => mesDe(s.dia) === mes), dm = ds.filter(x => mesDe(x.dia) === mes);
-    const pidio = pm.reduce((a, s) => a + s.monto, 0), devolvio = dm.reduce((a, x) => a + x.monto, 0);
+    const pm = prestamosDe(t.id).filter(s => mesDe(s.dia) === mes), dm = devolucionesDe(t.id).filter(x => mesDe(x.dia) === mes);
+    const anticipos = pm.reduce((a, s) => a + s.monto, 0) - dm.reduce((a, x) => a + x.monto, 0);
+    const su = sus.find(x => x.t.id === t.id);
+    const sueldo = su ? su.monto : null;
     const movs = [...pm.map(x => ({ tipo: 'p', dia: x.dia, ts: x.ts, x, nota: x.detalle && x.detalle.includes(' · ') ? x.detalle.split(' · ').slice(1).join(' · ') : '' })), ...dm.map(x => ({ tipo: 'd', dia: x.dia, ts: x.ts, x, nota: x.nota || '' }))].sort((a, b) => a.ts - b.ts);
-    return { t, antes, pidio, devolvio, cierre: antes + pidio - devolvio, movs };
-  }).filter(r => r.antes || r.movs.length);
+    return { t, sueldo, anticipos, falta: sueldo != null ? sueldo - anticipos : null, movs };
+  }).filter(r => r.movs.length || r.sueldo != null);
 }
 
 // Reporte mensual en PDF (para mandar por WhatsApp o guardar)
@@ -161,12 +159,14 @@ ACT.pdfPrestamos = async d => {
   const tot = k => R.reduce((a, r) => a + r[k], 0);
   const opts = { margin: { left: 14, right: 14 }, theme: 'grid', styles: { fontSize: 9.5, cellPadding: 2, textColor: [35, 33, 30], lineColor: [217, 213, 204], lineWidth: 0.2 }, headStyles: { fillColor: [241, 230, 216], textColor: [35, 33, 30], fontStyle: 'bold' } };
   doc.setTextColor(110, 63, 29); doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.text('Resumen del mes', 14, 34);
-  doc.autoTable({ ...opts, startY: 37, head: [['Trabajador', 'Venía', 'Pidió', 'Devolvió', 'Debe al cierre']], body: [...R.map(r => [r.t.nombre, M.fmt$(r.antes), M.fmt$(r.pidio), M.fmt$(r.devolvio), M.fmt$(r.cierre)]), [{ content: 'Total', styles: { fontStyle: 'bold' } }, M.fmt$(tot('antes')), M.fmt$(tot('pidio')), M.fmt$(tot('devolvio')), { content: M.fmt$(tot('cierre')), styles: { fontStyle: 'bold' } }]], columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } } });
+  const verSu = can('admin'), sv = r => r.sueldo != null ? M.fmt$(r.sueldo) : '-', fv = r => r.falta != null ? M.fmt$(r.falta) : '-';
+  const tS = R.reduce((a, r) => a + (r.sueldo || 0), 0), tF = R.reduce((a, r) => a + (r.falta || 0), 0);
+  doc.autoTable({ ...opts, startY: 37, head: [verSu ? ['Trabajador', 'Sueldo del mes', 'Anticipos', 'Falta pagar'] : ['Trabajador', 'Anticipos']], body: [...R.map(r => verSu ? [r.t.nombre, sv(r), M.fmt$(r.anticipos), fv(r)] : [r.t.nombre, M.fmt$(r.anticipos)]), verSu ? [{ content: 'Total', styles: { fontStyle: 'bold' } }, M.fmt$(tS), M.fmt$(tot('anticipos')), { content: M.fmt$(tF), styles: { fontStyle: 'bold' } }] : [{ content: 'Total', styles: { fontStyle: 'bold' } }, { content: M.fmt$(tot('anticipos')), styles: { fontStyle: 'bold' } }]], columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } } });
   let y = doc.lastAutoTable.finalY + 10;
   for (const r of R.filter(r => r.movs.length)) {
     if (y > 250) { doc.addPage(); y = 18; }
     doc.setTextColor(110, 63, 29); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text(r.t.nombre, 14, y);
-    doc.autoTable({ ...opts, startY: y + 3, head: [['Fecha', 'Qué', 'Nota', 'Monto']], body: [['', 'Venía del mes anterior', '', M.fmt$(r.antes)], ...r.movs.map(m => [m.dia.split('-').reverse().join('-'), m.tipo === 'p' ? 'Pidió plata' : 'Devolvió' + (m.x.medio === 'sueldo' ? ' (del sueldo)' : ' (efectivo)'), m.nota, (m.tipo === 'p' ? '' : '-') + M.fmt$(m.x.monto)]), [{ content: 'Debe al cierre', colSpan: 3, styles: { fontStyle: 'bold' } }, { content: M.fmt$(r.cierre), styles: { fontStyle: 'bold' } }]], columnStyles: { 0: { cellWidth: 24 }, 3: { halign: 'right', cellWidth: 30 } } });
+    doc.autoTable({ ...opts, startY: y + 3, head: [['Fecha', 'Qué', 'Nota', 'Monto']], body: [...r.movs.map(m => [m.dia.split('-').reverse().join('-'), m.tipo === 'p' ? 'Anticipo' : 'Devolvió' + (m.x.medio === 'sueldo' ? ' (del sueldo)' : ' (efectivo)'), m.nota, (m.tipo === 'p' ? '' : '-') + M.fmt$(m.x.monto)]), [{ content: 'Total anticipos', colSpan: 3, styles: { fontStyle: 'bold' } }, { content: M.fmt$(r.anticipos), styles: { fontStyle: 'bold' } }], ...(verSu && r.sueldo != null ? [[{ content: `Sueldo ${M.fmt$(r.sueldo)} - anticipos = falta pagar`, colSpan: 3, styles: { fontStyle: 'bold' } }, { content: M.fmt$(r.falta), styles: { fontStyle: 'bold' } }]] : [])], columnStyles: { 0: { cellWidth: 24 }, 3: { halign: 'right', cellWidth: 30 } } });
     y = doc.lastAutoTable.finalY + 10;
   }
   const n = doc.internal.getNumberOfPages();
@@ -180,7 +180,7 @@ ACT.pdfPrestamos = async d => {
 SCREENS.trabajador = ({ id }) => {
   const t = DB.get('trabajadores', id);
   if (!t || !can('prestamos')) return { title: 'Trabajador', html: '<div class="card">No encontrado.</div>' };
-  const d = deudaTrabajador(id);
+  const mesH = mesDe(M.hoy()), r = resumenMes(mesH).find(x => x.t.id === id) || { anticipos: 0, sueldo: null, falta: null };
   const mov = [
     ...prestamosDe(id).map(s => ({ dia: s.dia, ts: s.ts, tipo: 'p', x: s })),
     ...devolucionesDe(id).map(x => ({ dia: x.dia, ts: x.ts, tipo: 'd', x })),
@@ -189,16 +189,16 @@ SCREENS.trabajador = ({ id }) => {
   for (const m of mov) (porMes[mesDe(m.dia)] = porMes[mesDe(m.dia)] || []).push(m);
   const html = `
     <div class="card center"><h2 style="margin:0">${esc(t.nombre)}</h2>
-      <div class="muted mt">Debe</div><div class="huge ${d.debe > 0 ? 'warn' : 'ok'}">${M.fmt$(Math.max(0, d.debe))}</div>
-      <div class="muted small">Anticipos en total ${M.fmt$(d.prestado)} · devolvió ${M.fmt$(d.devuelto)}</div>
-      <div class="btns mt"><button class="btn primary" data-act="prestar" data-id="${id}" style="flex:1">💸 Dar anticipo</button><button class="btn ok" data-act="devolverPrestamo" data-id="${id}" style="flex:1">💵 Devolución</button></div>
+      <div class="muted mt">Anticipos de ${nombreMes(mesH).split(' ')[0].toLowerCase()}</div><div class="huge">${M.fmt$(r.anticipos)}</div>
+      ${can('admin') ? (r.sueldo != null ? `<div class="mt">Sueldo del mes ${M.fmt$(r.sueldo)} − anticipos = <b class="warn">falta pagarle ${M.fmt$(r.falta)}</b></div>` : '<div class="muted small mt">Pon su sueldo abajo para saber cuánto falta pagarle.</div>') : ''}
+      <button class="btn primary block mt" data-act="prestar" data-id="${id}">💸 Dar anticipo</button>
     </div>
     ${can('admin') ? fichaTrabajador(id) : ''}
-    ${mov.length ? '<h2 style="margin:16px 4px 8px">💸 Anticipos y devoluciones</h2>' : ''}
+    ${mov.length ? '<h2 style="margin:16px 4px 8px">💸 Anticipos</h2>' : ''}
     ${Object.keys(porMes).sort().reverse().map(m => {
       const l = porMes[m];
       const p = l.filter(x => x.tipo === 'p').reduce((a, x) => a + x.x.monto, 0), dv = l.filter(x => x.tipo === 'd').reduce((a, x) => a + x.x.monto, 0);
-      return `<div class="card"><h2>${nombreMes(m)}</h2><p class="muted small" style="margin-top:0">Se le adelantó ${M.fmt$(p)} · devolvió ${M.fmt$(dv)}</p><ul class="list">${l.map(x => x.tipo === 'p'
+      return `<div class="card"><h2>${nombreMes(m)}</h2><p class="muted small" style="margin-top:0">Se le adelantó ${M.fmt$(p - dv)}</p><ul class="list">${l.map(x => x.tipo === 'p'
         ? `<li><div class="grow"><b>Anticipo</b><div class="muted small">${fechaCorta(x.dia)} · ${esc(usuarioNombre(x.x.userId))}${x.x.detalle && x.x.detalle.includes(' · ') ? ' · ' + esc(x.x.detalle.split(' · ').slice(1).join(' · ')) : ''}</div></div><b class="bad">${M.fmt$(x.x.monto)}</b></li>`
         : `<li><div class="grow"><b>Devolvió</b> <span class="muted small">${x.x.medio === 'sueldo' ? 'descontado del sueldo' : 'en efectivo'}</span><div class="muted small">${fechaCorta(x.dia)} · ${esc(usuarioNombre(x.x.userId))}${x.x.nota ? ' · ' + esc(x.x.nota) : ''}</div></div><b class="ok">−${M.fmt$(x.x.monto)}</b>${can('admin') ? `<button class="btn sm danger" data-act="borrarDevPrestamo" data-id="${x.x.id}" aria-label="Borrar">✕</button>` : ''}</li>`).join('')}</ul></div>`;
     }).join('') || '<div class="card muted">Sin movimientos.</div>'}

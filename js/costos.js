@@ -129,8 +129,8 @@ const diaTxt = ds => { const k = [...ds].sort((a, b) => ((a || 7) - (b || 7))); 
 const fecha = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 export const conSueldo = () => DB.all('trabajadores').filter(t => t.sueldo && t.sueldo.monto > 0).sort((a, b) => a.nombre.localeCompare(b.nombre));
 // Lo que corresponde pagar a cada trabajador entre dos fechas (sin pasar de hoy)
-export function sueldosPeriodo(desde, hasta) {
-  const hoy = M.hoy(), fin = hasta > hoy ? hoy : hasta;
+export function sueldosPeriodo(desde, hasta, completo = false) {
+  const hoy = M.hoy(), fin = hasta > hoy && !completo ? hoy : hasta;
   const faltas = DB.all('faltas');
   return conSueldo().map(t => {
     const sd = t.sueldo, ini = sd.desde && sd.desde > desde ? sd.desde : desde;
@@ -245,18 +245,17 @@ SCREENS.trabajadores = () => {
   const ts = DB.all('trabajadores').sort((a, b) => a.nombre.localeCompare(b.nombre));
   const mes = M.hoy().slice(0, 7), [y, m] = mes.split('-').map(Number);
   const sus = sueldosPeriodo(mes + '-01', M.hoy(new Date(y, m, 0)));
-  const deuda = id => DB.all('salidas').filter(s => s.motivo === 'anticipo' && s.trabajadorId === id).reduce((a, s) => a + s.monto, 0) - DB.all('devprestamos').filter(x => x.trabajadorId === id).reduce((a, x) => a + x.monto, 0);
+  const deuda = id => DB.all('salidas').filter(s => s.motivo === 'anticipo' && s.trabajadorId === id && (s.dia || '').startsWith(mes)).reduce((a, s) => a + s.monto, 0) - DB.all('devprestamos').filter(x => x.trabajadorId === id && (x.dia || '').startsWith(mes)).reduce((a, x) => a + x.monto, 0);
   const html = `
     <p class="muted small" style="margin:0 4px 10px">Todo lo de cada trabajador: anticipos, sueldo, faltas y lo que se le entrega. Toca uno para ver todo lo suyo.</p>
     <div class="movgrid mb">
       <button class="btn primary" data-act="prestar">💸 Dar anticipo</button>
-      <button class="btn ok" data-act="devolverPrestamo">Anotar devolución</button>
       <button class="btn" data-act="falta">🚫 Anotar falta</button>
       <button class="btn" data-act="entregar">🧤 Entregar algo</button>
     </div>
     <div class="card"><div class="row"><h2 class="grow" style="margin:0">Trabajadores</h2><button class="btn sm primary" data-act="sueldo">＋ Agregar</button></div>
-      <ul class="list mt">${ts.length ? ts.map(t => { const su = sus.find(x => x.t.id === t.id), dbt = deuda(t.id); return `<li class="tap" data-act="go" data-to="trabajador" data-id="${t.id}"><div class="grow"><b>${esc(t.nombre)}</b><div class="muted small">${su ? `${t.sueldo.tipo === 'mes' ? M.fmt$(t.sueldo.monto) + ' al mes' : M.fmt$(t.sueldo.monto) + ' por día'} · este mes ${M.fmt$(su.monto)}${su.faltas ? ` · ${su.faltas} ${su.faltas === 1 ? 'falta' : 'faltas'}` : ''}` : 'sin sueldo anotado'}</div></div>${dbt > 0 ? `<span class="pill warn">debe ${M.fmt$(dbt)}</span>` : ''}</li>`; }).join('') : '<li class="muted">Toca "＋ Agregar" para anotar al primero.</li>'}</ul></div>
-    <button class="btn ghost block" data-act="go" data-to="prestamos">📄 Reporte mensual de anticipos (y PDF)</button>`;
+      <ul class="list mt">${ts.length ? ts.map(t => { const su = sus.find(x => x.t.id === t.id), dbt = deuda(t.id); return `<li class="tap" data-act="go" data-to="trabajador" data-id="${t.id}"><div class="grow"><b>${esc(t.nombre)}</b><div class="muted small">${su ? `${t.sueldo.tipo === 'mes' ? M.fmt$(t.sueldo.monto) + ' al mes' : M.fmt$(t.sueldo.monto) + ' por día'} · este mes ${M.fmt$(su.monto)}${su.faltas ? ` · ${su.faltas} ${su.faltas === 1 ? 'falta' : 'faltas'}` : ''}` : 'sin sueldo anotado'}</div></div>${dbt > 0 ? `<span class="pill">anticipos ${M.fmt$(dbt)}</span>` : ''}</li>`; }).join('') : '<li class="muted">Toca "＋ Agregar" para anotar al primero.</li>'}</ul></div>
+    <button class="btn ghost block" data-act="go" data-to="prestamos">📄 Anticipos y lo que falta pagarles (y PDF)</button>`;
   return { title: 'Trabajadores', html };
 };
 
